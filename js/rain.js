@@ -29,9 +29,11 @@ let PRIZES=[
   }catch(e){ window.__cfgStatus='ERR:'+e.message.slice(0,60); }
 })();
 const drawPrize=()=>{
-  // 过滤被禁用惩罚项（惩罚项在雨阶段点击时按 banPenalty 过滤）
-  const pool=PRIZES.filter(p=>!p.isPenalty||!App||!App.banPenalty);
+  // banPenalty=true 表示"禁用惩罚项"（与设置语义一致）；App?. 可选链避免 TDZ
+  const banned=!!window.App?.banPenalty;
+  const pool=PRIZES.filter(p=>!(p.isPenalty&&banned));
   const src=pool.length?pool:PRIZES.filter(p=>!p.isPenalty);
+  if(!src.length) return PRIZES[0];
   let r=Math.random()*src.reduce((s,p)=>s+p.w,0);
   for(const p of src){ r-=p.w; if(r<=0) return p; }
   return src[0];
@@ -181,6 +183,7 @@ const App={
   showLetter(){
     this.phase='walk';
     this.rain.stop();          // 停掉红包雨渲染（省 GPU）
+    $('rainGL').style.display='none';
     $('rainVideoStage').style.display='none';
     $('rainLetterStage').style.display='block';
     $('rainHint').textContent='';
@@ -195,19 +198,32 @@ const App={
     },400);
   },
   _waitWalk(){
-    const check=()=>{
-      if(this.letter.walkDone){
-        this.phase='letter';
-        SFX.snap();
-        $('letterHint').textContent='点击邀请函拆开';
-        return;
-      }
-      requestAnimationFrame(check);
+    // 回调驱动（corridor walkDone 时触发 onWalkDone），另挂 6s 兜底防后台冻结死锁
+    this.letter.onWalkDone=()=>{
+      this.phase='letter';
+      SFX.snap();
+      $('letterHint').textContent='点击邀请函拆开';
     };
-    requestAnimationFrame(check);
+    setTimeout(()=>{
+      if(this.phase==='walk'&&!this.letter.walkDone){
+        // 后台冻结兜底：直接快进到到位状态
+        const L=this.letter;
+        L.walkT=1;L.walkDone=true;
+        L.camera.position.copy(L.camEnd);
+        L.camera.lookAt(0,1.08,-L.LEN+2.8);
+        L.spotT=1;L.spotDone=true;
+        L.spot.intensity=130;
+        L.spot.position.set(0,3.3,-L.LEN+2.8);
+        L.spotTarget.position.set(0,1.06,-L.LEN+2.8);
+        if(L.onWalkDone){ const cb=L.onWalkDone; L.onWalkDone=null; cb(); }
+      }
+    },6000);
   },
   restart(){
     this.phase='rain';
+    $('letterHint').textContent='';
+    $('rainGL').style.display='';
+    $('rainHint').textContent='点击任意红包';
     this.letter.hide();
     $('rainLetterStage').style.display='none';
     $('letterHint').textContent='';

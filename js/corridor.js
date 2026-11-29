@@ -282,9 +282,16 @@ class CorridorScene{
       const l=new THREE.Mesh(new THREE.BoxGeometry(0.008,H*0.84,0.004),gold);
       l.position.set(ex,ey,D/2+0.003);g.add(l);
     });
+    // 铰链枢轴：原点在盖子直边（本地 y=-H/2，即封口贴合线）
+    // flap 几何顶点已在 y=-H/2 到 -H/2+0.58H，相对 pivot 需上移 H/2
     const lid=new THREE.Group();
+    lid.position.set(0,-H/2,0);            // 枢轴移到直边
+    flap.position.set(0,H/2,0);            // flap 相对枢轴回原位
+    wax.position.set(0,H*0.53,0.012);      // wax 原位 y=-H/2+0.53H → 相对枢轴 +0.53H
+    wax.rotation.x=Math.PI/2;
     lid.add(flap);lid.add(wax);
-    g.remove(flap);g.remove(wax);g.add(lid);
+    g.remove(flap);g.remove(wax);
+    g.add(lid);
     g.userData.lid=lid;
     return g;
   }
@@ -298,8 +305,8 @@ class CorridorScene{
     this.paperTex.colorSpace=THREE.SRGBColorSpace;this.paperTex.anisotropy=8;
     const mesh=new THREE.Mesh(
       new THREE.PlaneGeometry(0.82,1.12),
-      new THREE.MeshStandardMaterial({map:this.paperTex,roughness:0.85,
-        emissive:0x332211,emissiveIntensity:0.3,side:THREE.DoubleSide})
+      new THREE.MeshStandardMaterial({map:this.paperTex,roughness:0.94,
+        emissive:0x554433,emissiveIntensity:0.42,side:THREE.DoubleSide})
     );
     mesh.castShadow=true;
     g.add(mesh);
@@ -347,13 +354,27 @@ class CorridorScene{
     this.env.userData.lid.rotation.set(0,0,0);
     this.env.userData.lid.position.set(0,0,0);
     this.env.scale.setScalar(1);
+    // 恢复上一轮拆开时被渐隐的盖/火漆材质
+    this.env.userData.lid.traverse(o=>{
+      if(o.material){
+        o.material.opacity=1;
+        o.material.transparent=false;
+        o.material.needsUpdate=true;
+      }
+    });
     this.paper.visible=false;
     this.paper.position.set(0,1.14,-this.LEN+2.8);
     this.paper.rotation.set(-Math.PI/2,0,0);
     this.orbited=false;
     this._tearDoneFired=false;
+    // 射灯状态完整重置（position/angle/target），防第二轮光柱闪跳
     this.spot.intensity=0;
     this.spotDone=false;
+    this.spot.angle=Math.PI/6.2;
+    this.spot.position.set(0,3.1,-this.LEN+1.6);
+    this.spotTarget.position.set(0,1.06,-this.LEN+2.8);
+    // 相机朝向也复位
+    this.camera.lookAt(0,1.3,-8);
     if(!this._started){this._started=true;this._loop();}
   }
   hide(){ this.running=false; }
@@ -420,7 +441,10 @@ class CorridorScene{
           new THREE.Vector3(0,1.08,-this.LEN+2.8),u);
         this.camera.lookAt(look);
       }
-      if(this.walkT>=1) this.walkDone=true;
+      if(this.walkT>=1){
+        this.walkDone=true;
+        if(this.onWalkDone){ const cb=this.onWalkDone; this.onWalkDone=null; cb(); }
+      }
     }
 
     /* 射灯扫入：与相机减速段同步启动，相机到位瞬间灯光正好全亮 */
@@ -462,9 +486,9 @@ class CorridorScene{
       const lidPhase=Math.min(this.tearT/0.3,1);
       const le=1-Math.pow(1-lidPhase,3);
       const lid=this.env.userData.lid;
-      // 平躺时本地 +z 是世界上方向；盖绕本地 X 负向翻开
-      lid.rotation.x=-le*Math.PI*0.95;
-      lid.position.z=-le*0.02;
+      // 绕铰链（直边）向上掀开约 150°，掀开方向=朝走廊深处立起
+      lid.rotation.x=le*2.6;
+      lid.position.z=le*0.02;
       lid.traverse(o=>{
         if(o.material){ o.material.transparent=true; o.material.opacity=1-Math.min(le*1.5,1); }
       });
@@ -481,8 +505,9 @@ class CorridorScene{
         );
         // 姿态：从平躺立起 35° 朝相机（YXZ 欧拉，yaw 固定小角度）
         this.paper.rotation.order='YXZ';
-        const yaw=Math.PI/8;                       // 固定 22.5°，稍侧一点更自然
-        this.paper.rotation.set(0.62*ee, yaw, 0);  // 0（平躺）→ 35° 翘起正面朝相机
+        const yaw=Math.PI/8;
+        // 负向 = 向相机方向翘起（纸面朝上偏相机），俯视机位正对文字
+        this.paper.rotation.set(-0.95*ee, yaw, 0);
         this.paperT=ee;
       }
       // 幕三：相机绕转配合 45°，随后归位俯视
@@ -511,9 +536,11 @@ class CorridorScene{
       }
       // 幕四（tearT>=0.72 完成态）：保持展示，光锁定信纸中心
       if(this.tearT>=0.72){
-        const pp=this.paper.position;
-        this.spotTarget.position.set(pp.x,pp.y,pp.z);
-        this.spot.angle=Math.PI/7.5;
+        // 光落回台面（信纸借上方溢光，避免直射白纸过曝）
+        this.spotTarget.position.set(0,1.06,-this.LEN+2.8);
+        this.spot.angle=Math.PI/6.5;
+        this.spot.intensity=Math.min(this.spot.intensity,34);
+        this.spot.penumbra=0.9;
         if(this.onTearDone&&!this._tearDoneFired){ this._tearDoneFired=true; this.onTearDone(); }
       }
       // 升起过程中光也随之过渡
