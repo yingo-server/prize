@@ -41,7 +41,19 @@ const STATES={
       $('rainHint').textContent='';
       $('rainVideoStage').style.display='block';
       const v=$('rainVideo');
-      v.currentTime=0; v.volume=1;
+      // currentTime 在元数据未就绪时抛 InvalidStateError，会中断整个 enter()
+      // → 后续 play() 永不执行（无画面无声）。必须包 try，且在 canplay 后再定位。
+      try{ v.currentTime=0; }catch(e){}
+      v.volume=1;
+      if(v.readyState<1){
+        // 元数据未就绪：等它就绪再统一起播
+        v.addEventListener('loadedmetadata',()=>{
+          try{ v.currentTime=0; }catch(e){}
+          v.muted=false; v.volume=1;
+          const p=v.play();
+          if(p&&p.catch) p.catch(()=>{});
+        },{once:true});
+      }
       // 视频元素立即完全可见（不做淡入 —— 淡入期间会露出下层，形成「闪现/闪黑」）
       v.style.transition='none';
       v.style.opacity='1';
@@ -58,10 +70,25 @@ const STATES={
       v.muted=false;
       v.volume=1;
       const showIt=()=>{ v.style.opacity='1'; };
+      // 自动播放被拒时（Android WebView 默认 mediaPlaybackRequiresUserGesture）：
+      // 展示「点一下播放」提示，把播放交给用户的下一次手势（可信事件必成功）。
+      // 不能静默跳过 —— 视频是流程的核心环节。
+      const needGesture=()=>{
+        $('rainHint').textContent='点一下播放';
+        const onTap=()=>{
+          $('rainHint').textContent='';
+          v.muted=false; v.volume=1;
+          const p=v.play();
+          if(p&&p.then) p.then(showIt).catch(()=>{ m.machine.transition('walk'); });
+          else showIt();
+          $('rainVideoStage').removeEventListener('pointerdown',onTap,true);
+        };
+        $('rainVideoStage').addEventListener('pointerdown',onTap,true);
+      };
       v.play().then(showIt).catch(()=>{
         setTimeout(()=>{
           v.muted=false; v.volume=1;
-          v.play().then(showIt).catch(()=>{ m.machine.transition('walk'); });
+          v.play().then(showIt).catch(()=>needGesture());
         },120);
       });
       // 到台前 0.5s 音量渐出
@@ -91,7 +118,8 @@ const STATES={
       $('rainLetterStage').style.display='block';
       // 离开 video 必须暂停：否则视频原声会在走廊阶段继续播（声音打架）
       const vv=$('rainVideo');
-      vv.pause(); vv.onended=null;
+      try{ vv.pause(); }catch(e){}
+      vv.onended=null;
       $('rainVideoStage').style.zIndex='52';
       $('rainVideoStage').style.opacity='1';
       m.letter.setPrize(m.prize.name,m.prize.emoji,m.prize.tier);

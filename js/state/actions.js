@@ -72,32 +72,35 @@ const Actions={
     setTimeout(()=>host.machine.transition('video'),350);
   },
 
-  /** 在用户手势内调用：解锁视频「有声播放」权限
-      关键：必须 muted=false 才算「有声播放」，浏览器按元素记录该状态。
-      静音起播（muted=true）只能解锁静音播放 —— 真机上表现为视频能播但没声音。
-      故这里用 volume=0（无声但非静音）+ muted=false 来解锁，之后恢复 volume=1。 */
+  /** 在用户手势内调用：解锁「有声视频播放」权限
+      业界可靠做法：用**独立的临时 video 元素**起播一次（有声、volume=0），
+      解锁后立刻销毁。好处：
+        1) 不污染正式元素的 muted/volume/play 状态（不会把音量留在 0）
+        2) 不存在「解锁用的 pause 把正式播放打断」的竞态
+        3) 正式元素在 video 态只需普通 play()
+      注：解锁必须是 muted=false —— 浏览器只把「有声播放」记为解锁。
+          volume=0 保证此刻无声。 */
   unlockVideo(){
     const v=document.getElementById('rainVideo');
-    if(!v||v.dataset.unlocked==='1') return;
-    v.dataset.unlocked='1';
+    if(!v) return;
+    if(this._unlockDone) return;
+    this._unlockDone=true;
+    let tmp=null;
     try{
-      // 用 muted=false + volume=0 起播：muted=false 才会解锁「有声播放」权限，
-      // volume=0 保证此刻无声。解锁后立刻恢复 volume=1（媒体音量），
-      // 静音状态由浏览器内部记忆，volume 不会影响该权限。
-      v.muted=false;
-      v.volume=0;
-      v.currentTime=0;
-      const p=v.play();
-      const after=()=>{
-        // 若正式播放已开始（video 态），绝不能 pause —— 那会把视频停在 0 帧
-        if(App&&App.phase==='video'){ v.volume=1; v.muted=false; return; }
-        try{ v.pause(); v.currentTime=0; }catch(e){}
-        v.volume=1;                 // 恢复音量（unlock 只是为了拿权限）
-        v.muted=false;
-      };
-      if(p&&p.then) p.then(()=>{ setTimeout(after,60); }).catch(()=>{ v.dataset.unlocked='0'; });
-      else setTimeout(after,80);
-    }catch(e){ v.dataset.unlocked='0'; }
+      tmp=document.createElement('video');
+      tmp.src=v.currentSrc||v.src;
+      tmp.muted=false;      // 非静音才算「有声播放」
+      tmp.volume=0;         // 此刻无声
+      tmp.playsInline=true;
+      tmp.setAttribute('playsinline','');
+      const p=tmp.play();
+      const cleanup=()=>{ try{ tmp.pause(); tmp.removeAttribute('src'); tmp.load(); }catch(e){} };
+      if(p&&p.then) p.then(()=>{ setTimeout(cleanup,120); }).catch(()=>{ cleanup(); });
+      else setTimeout(cleanup,150);
+    }catch(e){}
+    // 正式元素保持干净：非静音、正常音量
+    v.muted=false;
+    v.volume=1;
   },
   /** 证书阶段点击 → 重开 */
   tapLetter(host){
@@ -115,7 +118,8 @@ const Actions={
     clearTimeout(host._tearTimer);
     clearTimeout(host._hintTimer);
     const v=$('rainVideo');
-    v.pause(); v.onended=null; v.muted=false; v.volume=1;
+    try{ v.pause(); }catch(e){}
+    v.onended=null; v.muted=false; v.volume=1;
     host.machine.transition('rain');
     SFX.stopAll();
     SFX.setAmbientGain(1);
