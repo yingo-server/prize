@@ -411,14 +411,17 @@ class CorridorScene{
     /* 壁灯逐盏点亮：灯亮速度=移动速度×2；点亮前走廊全黑 */
     // 相机当前所在深度（0=入口，1=尽头）
     const camDepth=Math.min(Math.max(-this.camera.position.z/this.LEN,0),1);
-    // 灯亮纯线性：灯头按 walkT 线性推进（0.22→1.0），walkT=0.85 时全部点亮（提前约 0.8s）
-    const head=0.22+(Math.min(this.walkT/0.85,1))*(1.0-0.22);
+    /* 灯头 = 相机曲线深度 + 超前偏移（超前量随 walkT 收窄）
+       灯亮速度恒等于相机速度（曲线）+恒定空间超前 → 相对移动永远线性、无瞬移 */
+    const camD=Math.min(Math.max(camDepth,0),1);
+    const ahead=0.35-0.27*Math.min(this.walkT/0.85,1);   // 0.35 → 0.08
+    const head=Math.min(camD+ahead,1.0);
     let anyLit=0;
     for(const L of this.lamps){
       const lampDepth=Math.min(Math.max(-L.pt.position.z/this.LEN,0),1);
-      // 渐亮带：灯头经过后 0.06 深度内无极渐亮
+      // 渐亮带：灯头经过后 0.07 深度内无极渐亮
       const d=head-lampDepth;
-      const lit=Math.min(Math.max(d/0.06,0),1);
+      const lit=Math.min(Math.max(d/0.07,0),1);
       anyLit=Math.max(anyLit,lit);
       const f=0.88+0.12*Math.sin(t*7+L.flicker)+0.05*Math.sin(t*23+L.flicker*2);
       L.pt.intensity=2.6*L.dim*f*lit;
