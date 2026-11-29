@@ -1,0 +1,226 @@
+/* 红包雨主逻辑（全 3D）：
+   3D 红包雨 → 点击 dolly-in 聚焦 → 黑场撕开过渡 → 绿幕视频 → 3D 走廊 → 邀请函 */
+import { RainScene3D } from './rain3d.js';
+import { CorridorScene } from './corridor.js';
+
+const $=id=>document.getElementById(id);
+let PRIZES=[
+  {name:'谢谢参与',emoji:'😐',w:50},
+  {name:'5 元红包',emoji:'💰',w:25},
+  {name:'10 元红包',emoji:'💎',w:15},
+  {name:'免单一次',emoji:'🎫',w:10}
+];
+(function loadConfig(){
+  try{
+    const xhr=new XMLHttpRequest();
+    xhr.open('GET','config.json',true);
+    xhr.onload=()=>{
+      try{
+        window.__cfgStatus='ok';
+        const d=JSON.parse(xhr.responseText);
+        if(Array.isArray(d.奖品)&&d.奖品.length){
+          PRIZES=d.奖品.map(p=>({name:p.name,emoji:p.emoji||'🎁',w:Math.max(0.01,Number(p.weight)||1),isPenalty:!!p.isPenalty}));
+          if(window.App) App._prizes=PRIZES;
+        }
+      }catch(e){ window.__cfgStatus='parse:'+e.message.slice(0,50); }
+    };
+    xhr.onerror=()=>{ window.__cfgStatus='network-err'; };
+    xhr.send();
+  }catch(e){ window.__cfgStatus='ERR:'+e.message.slice(0,60); }
+})();
+const drawPrize=()=>{
+  // 过滤被禁用惩罚项（惩罚项在雨阶段点击时按 banPenalty 过滤）
+  const pool=PRIZES.filter(p=>!p.isPenalty||!App||!App.banPenalty);
+  const src=pool.length?pool:PRIZES.filter(p=>!p.isPenalty);
+  let r=Math.random()*src.reduce((s,p)=>s+p.w,0);
+  for(const p of src){ r-=p.w; if(r<=0) return p; }
+  return src[0];
+};
+
+/* ---------- 音效 ---------- */
+const SFX={
+  _ac:null,
+  ac(){ if(!this._ac){const A=window.AudioContext||window.webkitAudioContext; if(A) this._ac=new A();}
+        if(this._ac&&this._ac.state==='suspended') this._ac.resume(); return this._ac; },
+  muted(){ const s=$('soundToggle'); return s&&!s.checked; },
+  tone(f0,f1,dur,vol,type='sine'){
+    if(this.muted())return; const ac=this.ac(); if(!ac)return;
+    const t=ac.currentTime,o=ac.createOscillator(),g=ac.createGain();
+    o.type=type;o.frequency.setValueAtTime(f0,t);
+    if(f1)o.frequency.exponentialRampToValueAtTime(f1,t+dur);
+    g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+    o.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+dur+0.02);
+  },
+  pop(){this.tone(320,80,0.14,0.22);},
+  click(){this.tone(500,null,0.05,0.15,'square');},
+  roar(){
+    if(this.muted())return;const ac=this.ac();if(!ac)return;
+    const t=ac.currentTime,dur=1.6;
+    const buf=ac.createBuffer(1,ac.sampleRate*dur|0,ac.sampleRate);
+    const d=buf.getChannelData(0);let last=0;
+    for(let i=0;i<d.length;i++){const n=Math.random()*2-1;last=last*0.985+n*0.015;d[i]=last*3.2;}
+    const src=ac.createBufferSource();src.buffer=buf;
+    const g=ac.createGain(),f=ac.createBiquadFilter();
+    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.7,t+0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    f.type='lowpass';f.frequency.setValueAtTime(160,t);f.frequency.exponentialRampToValueAtTime(60,t+dur);
+    src.connect(f);f.connect(g);g.connect(ac.destination);src.start(t);
+    const o=ac.createOscillator(),og=ac.createGain();
+    o.type='sine';o.frequency.setValueAtTime(38,t);o.frequency.exponentialRampToValueAtTime(24,t+dur);
+    og.gain.setValueAtTime(0.0001,t);og.gain.exponentialRampToValueAtTime(0.5,t+0.05);og.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    o.connect(og);og.connect(ac.destination);o.start(t);o.stop(t+dur);
+  },
+  snap(){
+    if(this.muted())return;const ac=this.ac();if(!ac)return;
+    const t=ac.currentTime;
+    const buf=ac.createBuffer(1,ac.sampleRate*0.25|0,ac.sampleRate);
+    const d=buf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3);
+    const src=ac.createBufferSource();src.buffer=buf;
+    const g=ac.createGain();g.gain.value=0.5;
+    const f=ac.createBiquadFilter();f.type='highpass';f.frequency.value=1200;
+    src.connect(f);f.connect(g);g.connect(ac.destination);src.start(t);
+  }
+};
+
+/* ---------- 主流程 ---------- */
+const App={
+  phase:'rain',prize:null,
+  init(){
+    this.rain=new RainScene3D($('rainGL'));
+    this.letter=new CorridorScene($('letterGL'));
+    this.rain.start();
+    $('rainHint').textContent='点击任意红包';
+    this.bind();
+  },
+  bind(){
+    // 3D 红包拾取（点击）：rain 态选中红包；focus 态点击任意处撕开
+    $('rainGL').addEventListener('click',e=>{
+      if(this.phase==='focus'){ clearTimeout(this._tearTimer); this.tearTransition(); return; }
+      if(this.phase!=='rain') return;
+      if(this.rain.pick(e.clientX,e.clientY)){
+        this.phase='focus';
+        SFX.pop();
+        $('rainHint').textContent='再点一下，拆开红包';
+        // dolly-in 完成后等待用户再点一次拆开；同时挂 3.5s 超时自动推进（防呆）
+        this._tearTimer=setTimeout(()=>{ if(this.phase==='focus') this.tearTransition(); },3500);
+      }
+    });
+    // 视频点击恢复播放（ended 回调统一在 tearTransition 的 onended 注册）
+    const v=$('rainVideo');
+    v.addEventListener('click',()=>{ if(v.paused&&this.phase==='video') v.play().catch(()=>{}); });
+    // 视频加载失败兜底：3.5s 未起播直接跳走廊
+    v.addEventListener('error',()=>{ if(this.phase==='video') this.showLetter(); });
+    v.addEventListener('stalled',()=>{ setTimeout(()=>{ if(this.phase==='video'&&v.paused) this.showLetter(); },3000); });
+    // 点击邀请函 → 居中 → 0.5s 拆开
+    $('rainLetterStage').addEventListener('click',()=>{
+      if(this.phase==='letter'){
+        this.phase='opening';
+        SFX.click();
+        this.letter.focus();
+        $('letterHint').textContent='';
+        setTimeout(()=>{
+          this.phase='opened';
+          SFX.pop();
+          this.letter.open();
+        },500);
+      }else if(this.phase==='opened'&&this.letter.paperT>=1){
+        this.restart();
+      }else if(this.phase==='opened'){
+        $('letterHint').textContent='…';
+      }
+    });
+    // 设置悬浮窗
+    const pop=$('settingsPop'),mask=$('popMask');
+    $('settingsBtn').addEventListener('click',()=>{
+      const open=pop.classList.toggle('show');
+      pop.setAttribute('aria-hidden',String(!open));
+      mask.hidden=!open;
+      requestAnimationFrame(()=>mask.classList.toggle('show',open));
+      SFX.click();
+    });
+    mask.addEventListener('click',()=>{
+      pop.classList.remove('show');mask.classList.remove('show');
+      setTimeout(()=>mask.hidden=true,180);
+    });
+    $('soundToggle').addEventListener('change',()=>SFX.click());
+    this.banPenalty=false;
+    addEventListener('resize',()=>{
+      this.rain.onResize();
+      this.letter.onResize();
+    });
+    document.addEventListener('pointerdown',()=>SFX.ac(),{once:true});
+    document.addEventListener('contextmenu',e=>e.preventDefault());
+    // 切后台回来：按 phase 快进到稳定态，防定时器与动画脱钩
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden) return;
+      if(this.phase==='video'){
+        const v=$('rainVideo');
+        if(v.paused){ this.showLetter(); }
+      }
+    });
+  },
+  /* 黑场撕开过渡：3D 聚焦完成 → 暗场 → 视频亮起（亮度衔接） */
+  tearTransition(){
+    this.phase='tearing';
+    this.prize=drawPrize();          // 拆开瞬间才定奖（公平感）
+    $('rainHint').textContent='';
+    SFX.pop();SFX.roar();
+    // 撕开音后视频亮起：黑场 0.35s 让暗部自然衔接
+    setTimeout(()=>{
+      this.phase='video';
+      $('rainDim').classList.add('show');   // 黑场过渡
+      $('rainVideoStage').style.display='block';
+      const v=$('rainVideo');
+      v.currentTime=0;v.muted=true;v.style.opacity='0';
+      v.style.transition='opacity .35s';
+      v.onended=()=>this.showLetter();
+      v.play().then(()=>{v.muted=false;v.style.opacity='1';setTimeout(()=>$('rainDim').classList.remove('show'),200);}).catch(()=>{});
+    },350);
+  },
+  showLetter(){
+    this.phase='walk';
+    this.rain.stop();          // 停掉红包雨渲染（省 GPU）
+    $('rainVideoStage').style.display='none';
+    $('rainLetterStage').style.display='block';
+    $('rainHint').textContent='';
+    this.letter.setPrize(this.prize.name,this.prize.emoji);
+    this.letter.show();
+    this.letter.onTearDone=()=>{ $('letterHint').textContent='点击任意处再来一次'; };
+    setTimeout(()=>{
+      this.letter.startWalk();
+      $('letterHint').textContent='正在走向邀请函…';
+      // walkDone 回调驱动：到位即射灯+解锁（不再用墙钟定时器）
+      this._waitWalk();
+    },400);
+  },
+  _waitWalk(){
+    const check=()=>{
+      if(this.letter.walkDone){
+        this.phase='letter';
+        SFX.snap();
+        $('letterHint').textContent='点击邀请函拆开';
+        return;
+      }
+      requestAnimationFrame(check);
+    };
+    requestAnimationFrame(check);
+  },
+  restart(){
+    this.phase='rain';
+    this.letter.hide();
+    $('rainLetterStage').style.display='none';
+    $('letterHint').textContent='';
+    $('rainHint').textContent='点击任意红包';
+    // 重置红包雨
+    this.rain.focusing=false;this.rain.picked=null;this.rain.focusT=0;
+    this.rain.camera.position.z=7;
+    this.rain.camera.lookAt(0,0,0);
+    this.rain._buildRain();
+    this.rain.start();
+  }
+};
+
+App.init();
+App._prizes=PRIZES;
+window.App=App;

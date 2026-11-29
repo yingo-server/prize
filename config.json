@@ -1,0 +1,9 @@
+{
+  "卡片数量": 6,
+  "奖品": [
+    { "name": "谢谢参与", "weight": 50, "isPenalty": false, "emoji": "😐" },
+    { "name": "5 元红包", "weight": 25, "isPenalty": false, "emoji": "💰" },
+    { "name": "10 元红包", "weight": 15, "isPenalty": false, "emoji": "💎" },
+    { "name": "罚款 5 元", "weight": 10, "isPenalty": true, "emoji": "💸" }
+  ]
+}
