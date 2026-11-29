@@ -51,7 +51,16 @@ const App={
       if(SFX.muted()) SFX.stopAmbient();
     });
     addEventListener('resize',()=>{ this.rain.onResize(); this.letter.onResize(); });
-    document.addEventListener('pointerdown',()=>SFX.ac(),{capture:true});
+    // 首次用户手势：恢复 AudioContext + 预解锁视频播放权限
+    // （video.play() 需要用户激活；提前解锁可避免后续 await 跨任务导致许可失效）
+    document.addEventListener('pointerdown',()=>{
+      SFX.ac();
+      Actions.unlockVideo();
+    },{capture:true});
+    document.addEventListener('touchstart',()=>{
+      SFX.ac();
+      Actions.unlockVideo();
+    },{capture:true});
     document.addEventListener('contextmenu',e=>e.preventDefault());
     // 切后台：video 阶段直接跳走廊
     document.addEventListener('visibilitychange',()=>{

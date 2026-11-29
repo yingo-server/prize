@@ -5,16 +5,24 @@
 import { SFX } from '../core/sfx.js?v=100';
 import { Prize } from '../core/prize.js?v=100';
 import { $ } from './machine.js?v=100';
+import { Config } from '../core/config.js?v=100';
 
 const Actions={
   /** rain 态点击红包 */
   pickEnvelope(host,clientX,clientY){
     if(host.phase!=='rain'&&host.phase!=='focus') return;
     const result=host.rain.pick(clientX,clientY);
-    if(!result) return;
+    if(!result){
+      // 未命中任何红包：focus 态给出切换提示（不撕开），rain 态忽略
+      if(host.phase==='focus'){
+        clearTimeout(host._tearTimer);
+        $('rainHint').textContent='点其他红包切换';
+        host._tearTimer=setTimeout(()=>{ if(host.phase==='focus') Actions.tear(host); },3500);
+      }
+      return;
+    }
     if(host.phase==='rain'){
       // 首次选中
-      host.phase='focus';
       SFX.pop();
       host.machine.transition('focus');
       return;
@@ -38,18 +46,43 @@ const Actions={
       }
     }
   },
-  /** 撕开：定奖（切换后门在此生效）+ 进视频 */
+  /** 撕开：定奖（切换后门在此生效）+ 进视频
+      关键：video.play() 必须发生在用户手势的同一个任务里。
+      一旦 await（Config.ready）跨过微任务边界，手势许可即失效 → NotAllowedError。
+      故：手势内同步「预热」视频解锁（muted 静音播放再暂停，保留解锁状态），
+          定奖放到 await 之后，视频正式播放仍在后续任务中但音频已解锁。 */
   async tear(host){
     if(host.phase!=='focus') return;
+    if(host._tearing) return;
+    host._tearing=true;
     clearTimeout(host._tearTimer);
-    host.phase='tearing';
+    host.machine.transition('tearing');
     $('rainHint').textContent='';
     SFX.pop();
+
+    // ① 手势内同步解锁视频（静音起播再暂停，解锁状态保留）
+    Actions.unlockVideo();
+    // ② 手势内同步恢复 AudioContext（同样受手势限制）
+    SFX.ac();
+
     await Config.ready;                    // 配置竞态兜底
     host.switchCount=host.rain.switchCount||0;
     host.prize=Prize.draw({banPenalty:host.banPenalty,switched:host.switchCount>0});
-    SFX.roar;
+    SFX.pop();
     setTimeout(()=>host.machine.transition('video'),350);
+  },
+
+  /** 在用户手势内调用：静音起播一次视频以解锁后续播放权限 */
+  unlockVideo(){
+    const v=document.getElementById('rainVideo');
+    if(!v||v.dataset.unlocked==='1') return;
+    v.dataset.unlocked='1';
+    try{
+      v.muted=true; v.volume=0;
+      const p=v.play();
+      if(p&&p.then) p.then(()=>{ try{ v.pause(); }catch(e){} }).catch(()=>{ v.dataset.unlocked='0'; });
+      else setTimeout(()=>{ try{ v.pause(); }catch(e){} },60);
+    }catch(e){}
   },
   /** 证书阶段点击 → 重开 */
   tapLetter(host){
@@ -61,15 +94,29 @@ const Actions={
     }
   },
   restart(host){
+    host._tearing=false;
+    host.prize=null;
     host.machine.transition('rain');
     SFX.stopAll();
+    SFX.setAmbientGain(1);
     host.switchCount=0;
     host.rain.focusing=false;host.rain.picked=null;host.rain.focusT=0;
     host.rain.camera.position.z=7;
     host.rain.camera.lookAt(0,0,0);
     host.rain._buildRain();
+    host.rain.start();
     host.letter.hide();
+    host.letter.onWalkDone=null;
+    host.letter.onSpeed=null;
+    host.letter.onSpotStart=null;
+    host.letter.onSpotFull=null;
     $('rainLetterStage').style.display='none';
+    $('rainLetterStage').style.opacity='1';
+    $('rainVideoStage').style.display='none';
+    $('rainVideoStage').style.opacity='1';
+    $('rainGL').style.display='';
+    $('rainDim').classList.remove('show');
+    $('rainHint').textContent='点红包';
   },
   /** walk 完成回调 + 兜底 */
   waitWalkDone(host){

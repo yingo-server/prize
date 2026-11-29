@@ -5,7 +5,7 @@
    ============================================================ */
 const SFX={
   _ac:null,_bus:null,_master:null,_muteBus:null,
-  _ambTimer:null,_ambStep:0,_ambSpeed:0.3,_ambNext:0,
+  _ambTimer:null,_ambStep:0,_ambSpeed:0.3,_ambNext:0,_ambGain:1,
 
   ac(){
     if(!this._ac){
@@ -140,6 +140,12 @@ const SFX={
 
   /* ---- 环境乐：速度联动节奏/音量，绝对时间校准 ---- */
   startAmbient(){ if(this._ambTimer) return; this._ambStep=0; this._ambSpeed=0.3; this._ambNext=performance.now(); this._ambTick(); },
+  /** 环境乐总增益（duck）：视频有原声时压低铺乐，避免盖住人声/音效 */
+  setAmbientGain(g){
+    const v=Math.min(Math.max(g,0),1);
+    if(Math.abs(v-this._ambGain)<0.01) return;
+    this._ambGain=v;
+  },
   setAmbientSpeed(sp){
     const v=Math.min(Math.max(sp,0.05),1);
     if(Math.abs(v-this._ambSpeed)<0.04) return;
@@ -158,7 +164,7 @@ const SFX={
     const notes=[261.63,293.66,329.63,392.00,440.00];
     const step=this._ambStep;
     const f=notes[step%notes.length];
-    const vol=0.10+0.20*sp;
+    const vol=(0.10+0.20*sp)*this._ambGain;
     this.tone(f,null,0.55,vol,'triangle');
     if(step%2===0) this.tone(f/2,null,0.95,vol*0.5,'sine');
     this._ambStep++;

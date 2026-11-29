@@ -126,9 +126,11 @@ class RainScene3D{
     this.pointer.x=(clientX/innerWidth)*2-1;
     this.pointer.y=-(clientY/innerHeight)*2+1;
     this.ray.setFromCamera(this.pointer,this.camera);
-    // 聚焦态：检测未下落的红包（含已选中的——点它=确认撕开）
+    // 聚焦态：候选 = 全部未被「释放」的红包（含已选中的 —— 点它=确认撕开）
+    // 注：不能按 mode==='falling' 过滤 —— 首次选中时其余红包都进入 falling，
+    //     那样候选池为空，切换功能形同虚设。
     const candidates=this.focusing
-      ?this.items.filter(m=>m.userData.mode!=='falling')
+      ?this.items.filter(m=>!m.userData.released)
       :this.items;
     const hits=this.ray.intersectObjects(candidates);
     if(!hits.length) return false;
@@ -136,14 +138,15 @@ class RainScene3D{
     if(this.picked===obj) return 'picked';      // 点原红包=确认撕开
     const isSwitch=!!this.picked;
     if(isSwitch){
-      // 旧红包释放：回到雨中下落，还原渲染序
+      // 旧红包释放：退出画面，不再可被切换回去
       this.picked.userData.mode='falling';
+      this.picked.userData.released=true;
       this.picked.renderOrder=0;
     }else{
-      // 首次选中：其余红包全部进入下落态
+      // 首次选中：其余红包退到背景（继续流动但压暗压小，保持可见可点）
       for(const m of this.items){
         if(m===obj) continue;
-        m.userData.mode='falling';
+        m.userData.mode='bg';
         if(m.userData.baseScale===undefined) m.userData.baseScale=m.scale.x;
       }
     }
@@ -196,6 +199,17 @@ class RainScene3D{
         m.rotation.z=u.baseRotZ+Math.sin(m.position.y*0.8+t*1.4)*0.16;
         m.rotation.y=Math.sin(m.position.y*0.5+t*0.9)*0.38;
         m.rotation.x=Math.sin(t*0.7+u.phase)*0.10;
+      }else if(mode==='bg'){
+        // 聚焦背景态：继续流动但压暗压小，保持可见可点（供切换）
+        const depthFactor=1+(3-m.position.z)*0.06;
+        m.position.y+=u.dir*u.speed*0.5*depthFactor*dt;
+        if(u.dir>0&&m.position.y>u.span/2) m.position.y-=u.span;
+        if(u.dir<0&&m.position.y<-u.span/2) m.position.y+=u.span;
+        m.rotation.z=u.baseRotZ+Math.sin(m.position.y*0.8+t*1.4)*0.16;
+        m.rotation.y=Math.sin(m.position.y*0.5+t*0.9)*0.38;
+        const bs=u.baseScale||1;
+        m.scale.setScalar(bs*0.62);            // 缩小让位给聚焦红包
+        m.renderOrder=-1;                       // 渲染序在后，不抢焦点
       }else if(mode==='falling'){
         // 下落态：保留各自速度（半速）+ 深度因子，运动连续
         const depthFactor=1+(3-m.position.z)*0.06;
