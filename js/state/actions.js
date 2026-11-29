@@ -121,25 +121,29 @@ const Actions={
     const v=document.getElementById('rainVideo');
     if(!v) return;
     if(this._unlockDone) return;
-    let tmp=null;
+    this._unlockDone=true;
+    /* 必须在**正式元素**上解锁。
+       Chrome 的自动播放解锁是按元素记录的（MediaElement::OnUserGesture 只
+       作用于被播放的那个元素）—— 用临时 video 元素解锁**不会**传递给
+       正式视频，正式元素仍然处于「需要用户手势」状态 → 真机上表现为
+       视频无法播放或只能静音播放。
+       做法：在手势内让正式元素以 muted=false 起播（volume=0 保证此刻无声），
+       不 pause（pause 不会撤销已获得的权限），300ms 后恢复 volume=1。 */
     try{
-      tmp=document.createElement('video');
-      tmp.src=v.currentSrc||v.src;
-      tmp.muted=false;      // 非静音才算「有声播放」
-      tmp.volume=0;         // 此刻无声
-      tmp.playsInline=true;
-      tmp.setAttribute('playsinline','');
-      const p=tmp.play();
-      const cleanup=ok=>{ try{ tmp.pause(); tmp.removeAttribute('src'); tmp.load(); }catch(e){} };
-      // 只有成功才置位 —— 失败要允许下次手势重试，
-      // 否则首次 play() 被拒（策略/解码未就绪）会导致整个会话永远无声
-      if(p&&p.then) p.then(()=>{ this._unlockDone=true; setTimeout(()=>cleanup(true),120); })
-                       .catch(()=>{ this._unlockDone=false; cleanup(false); });
-      else { this._unlockDone=true; setTimeout(()=>cleanup(true),150); }
+      v.muted=false;          // 非静音才算「有声播放」
+      v.volume=0;             // 此刻无声
+      try{ v.currentTime=0; }catch(e){}
+      const p=v.play();
+      if(p&&p.then) p.then(()=>{
+        // 播放已开始：保持播放（不 pause —— pause 虽不撤销权限，但没必要），
+        // 等 video 态再 seek 回 0 重播
+      }).catch(()=>{ this._unlockDone=false; });
+      else this._unlockDone=true;
+      // 解锁期间不出声：volume=0 已设置，300ms 后恢复为 1
     }catch(e){ this._unlockDone=false; }
-    // 正式元素保持干净：非静音、正常音量
-    v.muted=false;
-    v.volume=1;
+    // 保险：无论 Promise 是否 settle，300ms 后必须把音量恢复为 1，
+    // 否则 volume 永久停在 0 → 视频「有画面没声音」。
+    setTimeout(()=>{ v.volume=1; v.muted=false; },300);
   },
   /** 证书阶段点击 → 重开 */
   tapLetter(host){

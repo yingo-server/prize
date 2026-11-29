@@ -45,20 +45,20 @@ const SFX={
     const o=ac.createOscillator(),g=ac.createGain();
     o.type=type; o.frequency.setValueAtTime(freq,t);
     if(fEnd) o.frequency.exponentialRampToValueAtTime(fEnd,t+dur);
-    // duck：外层增益节点跟随 duck 值平滑变化（避免阶梯跳变）
-    if(duck!==1){
-      const dg=ac.createGain();
-      dg.gain.setValueAtTime(Math.max(duck,0.001),t);
-      o.connect(g); g.connect(dg); dg.connect(this.bus());
-    }else{
-      g.gain.setValueAtTime(0.0001,t);
-      g.gain.exponentialRampToValueAtTime(Math.max(vol,0.001),t+0.02);
-      g.gain.exponentialRampToValueAtTime(0.001,t+dur);
-      o.connect(g); g.connect(this.bus());
-    }
+    // 内层包络（音量）
     g.gain.setValueAtTime(0.0001,t);
     g.gain.exponentialRampToValueAtTime(Math.max(vol,0.001),t+0.02);
     g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+    o.connect(g);
+    if(duck!==1){
+      // 外层 duck 节点：常量增益（不随时间变化），
+      // 音量跳变由调用方在下一条音符上体现（避免同一音内突变）
+      const dg=ac.createGain();
+      dg.gain.setValueAtTime(Math.max(duck,0.001),t);
+      g.connect(dg); dg.connect(this.bus());
+    }else{
+      g.connect(this.bus());
+    }
     o.start(t); o.stop(t+dur+0.05);
   },
   noise(dur,vol,filterType,freq,q=1){
