@@ -1,7 +1,7 @@
 /* 走廊场景（Three.js）：
    木质地板 + 暗纹墙纸 + 天花板 + 壁灯 + 尽头台座与邀请函
    相机匀加速→匀速→匀减速推进；射灯物理照亮邀请函 */
-import * as THREE from './three.module.js';
+import * as THREE from '../three.module.js';
 
 class CorridorScene{
   constructor(canvas){
@@ -160,7 +160,7 @@ class CorridorScene{
     this.envHomePos=this.env.position.clone();
     this.envHomeRot=this.env.rotation.clone();
 
-    /* ----- 射灯（主光）：柔和暖光，宽衰减 ----- */
+    /* ----- 射灯（主光）：颜色随奖品等级切换（setPrizeColor） ----- */
     this.spot=new THREE.SpotLight(0xffdf9e,0,22,Math.PI/6.2,0.75,0.9);
     this.spot.castShadow=true;
     this.spot.shadow.mapSize.set(1024,1024);
@@ -192,24 +192,19 @@ class CorridorScene{
     this.camera.lookAt(0,1.3,-8);
     this.camStart=this.camera.position.clone();
     // 中段高点：减速段开始处（3/5）开始上摇
-    this.camRise=new THREE.Vector3(0,2.4,-this.LEN+28);
+    this.camRise=new THREE.Vector3(0,2.4,-79);          // ≈2/3 等距
     // 终点：证书正上方（正俯视、近距离）
     this.camEnd=new THREE.Vector3(0,2.05,-this.LEN+3.1);
     // 位置样条（4 控制点：入口→黑暗区直线→减速上摇→正俯视）
     this._camSpline=new THREE.CatmullRomCurve3([
       this.camStart.clone(),
-      new THREE.Vector3(0,1.6,-this.LEN*0.55),  // 黑暗区中点（直线穿行）
+      new THREE.Vector3(0,1.62,-40),            // ≈1/3 等距
       this.camRise.clone(),
       this.camEnd.clone()
     ],false,'catmullrom',0.5);
-    // 视线样条：黑区直视深处 → 上摇 → 垂直锁定证书
-    this._lookSpline=new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0,1.4,-this.LEN+10),
-      new THREE.Vector3(0,1.8,-this.LEN+16),    // 黑暗中视线略下压（悬念）
-      new THREE.Vector3(0,2.4,-this.LEN+4.2),   // 上摇高点
-      new THREE.Vector3(0,1.07,-this.LEN+2.8)   // 垂直锁定证书
-    ],false,'catmullrom',0.5);
   }
+
+  _wood(){  }
 
   _wood(){
     const c=document.createElement('canvas');c.width=512;c.height=512;
@@ -280,6 +275,7 @@ class CorridorScene{
     this.certTex.colorSpace=THREE.SRGBColorSpace;this.certTex.anisotropy=8;
     const frontMat=new THREE.MeshStandardMaterial({map:this.certTex,roughness:0.96,metalness:0.0,
       emissive:0x2a2418,emissiveIntensity:0.5});
+    this._frontMat=frontMat;
     body.material=frontMat;
     return g;
   }
@@ -306,10 +302,25 @@ class CorridorScene{
     if(this.certTex) this.certTex.needsUpdate=true;
   }
 
-  setPrize(name,emoji){
+  setPrize(name,emoji,tier){
     this.prizeName=name;this.prizeEmoji=emoji;
     this._drawCert();
     this.certTex.needsUpdate=true;
+    // 大额奖：证书正面泛品红/酒红光（射灯+环境+证书材质自发光同步）
+    this.certTier=tier||'normal';
+    if(this._frontMat){
+      this._frontMat.emissive.set(this.certTier==='premium'?0x3a1020:0x2a2418);
+      this._frontMat.emissiveIntensity=this.certTier==='premium'?0.65:0.5;
+    }
+    if(this.certTier==='premium'){
+      this.spot.color.set(0xE91E63);            // 品红射灯
+      this.baseLight.color.set(0xC2185B);
+      this.endGlow.color.set(0xAD1457);
+    }else{
+      this.spot.color.set(0xffdf9e);            // 暖金
+      this.baseLight.color.set(0xff9a50);
+      this.endGlow.color.set(0xffc070);
+    }
   }
 
   /* ---- 对外控制 ---- */
@@ -365,7 +376,7 @@ class CorridorScene{
       }else if(t<0.6){
         // 指数加速：0.5 → VMAX
         const u=(t-0.05)/0.55;
-        v=0.5+(VMAX-0.5)*Math.pow(u,1.6);   // K 效应：前缓后急
+        v=0.5+(VMAX-0.5)*(1-Math.pow(1-u,2.2));   // 末端斜率→0，C1 对接减速段
       }else{
         // 线性减速：VMAX → 0.35
         const u=(t-0.6)/0.4;
@@ -435,13 +446,17 @@ class CorridorScene{
       this.walkT=Math.min(this.walkT+dt/5.5,1);
       const p=this._trapezoidPos(this.walkT);
       // 位置样条：入口→中段高点→终点的 Catmull-Rom（自动平滑，无折角）
-      const pos=this._camSpline.getPoint(p);
-      const look=this._lookSpline.getPoint(p);
-      // 速度联动音乐节奏（归一化速度喂给 SFX）
-      if(this.onSpeed){ this.onSpeed(this._currentSpeed(this.walkT)); }
+      const pos=this._camSpline.getPointAt(p);   // 弧长均匀：空间速度=设计速度
+      if(this.onSpeed) this.onSpeed(this._currentSpeed(this.walkT));  // 速度→音乐节奏
       // 轻微手持感（极小幅度晃动，随行进速度衰减）
       const sway=Math.sin(t*2.1)*0.012*(1-p*0.5);
       this.camera.position.set(pos.x,pos.y+sway,pos.z);
+      // 视线独立推进：前 70% 直视走廊深处固定锚点，后 30% smoothstep 拉到证书（无急坠）
+      const lookP=THREE.MathUtils.clamp((this.walkT-0.7)/0.3,0,1);
+      const lookPv=lookP*lookP*(3-2*lookP);
+      const lookA=new THREE.Vector3(0,1.35,-(this.LEN-2));      // 远处锚点
+      const lookB=new THREE.Vector3(0,1.07,-(this.LEN-2.8));    // 证书
+      const look=lookA.clone().lerp(lookB,lookPv);
       this.camera.lookAt(look.x,look.y+sway*0.6,look.z);
       if(this.walkT>=1){
         this.walkDone=true;

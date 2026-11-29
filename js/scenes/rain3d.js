@@ -1,6 +1,6 @@
 /* 红包雨 3D 场景（Three.js）：自绘红包模型，与走廊共用渲染语言
    列流动（奇↓偶↑）+ 透视深度 + 点击拾取 + dolly-in 聚焦 */
-import * as THREE from './three.module.js';
+import * as THREE from '../three.module.js';
 
 class RainScene3D{
   constructor(canvas){
@@ -126,15 +126,19 @@ class RainScene3D{
     this.pointer.x=(clientX/innerWidth)*2-1;
     this.pointer.y=-(clientY/innerHeight)*2+1;
     this.ray.setFromCamera(this.pointer,this.camera);
-    const hits=this.ray.intersectObjects(this.items);
+    // 聚焦态：检测未下落的红包（含已选中的——点它=确认撕开）
+    const candidates=this.focusing
+      ?this.items.filter(m=>m.userData.mode!=='falling')
+      :this.items;
+    const hits=this.ray.intersectObjects(candidates);
     if(!hits.length) return false;
     const obj=hits[0].object;
-    if(this.picked===obj) return false;         // 点同一个忽略
+    if(this.picked===obj) return 'picked';      // 点原红包=确认撕开
     const isSwitch=!!this.picked;
     if(isSwitch){
-      // 旧红包释放：回到雨中下落，缩放渐回原尺寸
+      // 旧红包释放：回到雨中下落，还原渲染序
       this.picked.userData.mode='falling';
-      if(this.onSwitch) this.onSwitch();
+      this.picked.renderOrder=0;
     }else{
       // 首次选中：其余红包全部进入下落态
       for(const m of this.items){
@@ -147,7 +151,7 @@ class RainScene3D{
     obj.userData.mode='picked';
     obj.userData.baseScale=obj.userData.baseScale||obj.scale.x;
     obj.userData.focusStartZ=obj.position.z;
-    if(this.onSwitch) this.onSwitch;
+    obj.renderOrder=999;                        // 新选中红包置顶渲染
     this.focusing=true;
     this.focusT=0;                              // 新红包重新 dolly-in
     this.switchCount=(this.switchCount||0)+(isSwitch?1:0);

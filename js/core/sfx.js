@@ -1,0 +1,169 @@
+/* ============================================================
+   core/sfx.js — 音效层（唯一职责：所有声音的合成与生命周期）
+   总线架构：master(静音开关) → bus(duck 侧链) → destination
+   环境乐：绝对时间校准的节奏调度，速度联动 interval+音量
+   ============================================================ */
+const SFX={
+  _ac:null,_bus:null,_master:null,_muteBus:null,
+  _ambTimer:null,_ambStep:0,_ambSpeed:0.3,_ambNext:0,
+
+  ac(){
+    if(!this._ac){
+      const A=window.AudioContext||window.webkitAudioContext;
+      if(A) this._ac=new A();
+    }
+    if(this._ac&&this._ac.state!=='running'){
+      const p=this._ac.resume();
+      if(p&&p.catch) p.catch(()=>{});
+    }
+    return this._ac;
+  },
+  bus(){
+    if(!this._bus){
+      const ac=this.ac(); if(!ac) return null;
+      this._bus=ac.createGain();
+      this._bus.gain.value=0.85;
+      this._bus.connect(ac.destination);
+      this._muteBus=ac.createGain();
+      this._muteBus.gain.value=1;
+      this._muteBus.connect(this._bus);
+    }
+    return this._muteBus;
+  },
+  /** 静音开关：立即生效于总线（正在播的也会停） */
+  setMuted(m){
+    const b=this.bus(); if(!b) return;
+    const ac=this.ac(); if(!ac) return;
+    b.gain.setTargetAtTime(m?0:1,ac.currentTime,0.03);
+  },
+  muted(){ const s=document.getElementById('soundToggle'); return !!(s&&!s.checked); },
+
+  tone(freq,fEnd,dur,vol,type='sine',when=0){
+    if(this.muted()) return;
+    const ac=this.ac(); if(!ac) return;
+    const t=ac.currentTime+when;
+    const o=ac.createOscillator(),g=ac.createGain();
+    o.type=type; o.frequency.setValueAtTime(freq,t);
+    if(fEnd) o.frequency.exponentialRampToValueAtTime(fEnd,t+dur);
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(vol,t+0.02);
+    g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+    o.connect(g); g.connect(this.bus());
+    o.start(t); o.stop(t+dur+0.05);
+  },
+  noise(dur,vol,filterType,freq,q=1){
+    if(this.muted()) return;
+    const ac=this.ac(); if(!ac) return;
+    const t=ac.currentTime;
+    const buf=ac.createBuffer(1,ac.sampleRate*dur|0,ac.sampleRate);
+    const d=buf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*Math.pow(1-i/d.length,3);
+    const s=ac.createBufferSource(); s.buffer=buf;
+    const f=ac.createBiquadFilter(); f.type=filterType; f.frequency.value=freq; f.Q.value=q;
+    const g=ac.createGain(); g.gain.value=vol;
+    s.connect(f); f.connect(g); g.connect(this.bus()); s.start(t);
+  },
+
+  /* ---- 具体音效 ---- */
+  click(){ this.tone(500,null,0.05,0.15,'square'); },
+  pop(){ this.tone(320,80,0.14,0.22); },
+  whoosh(){ // 切换红包破空声
+    if(this.muted()) return; const ac=this.ac(); if(!ac) return;
+    const t=ac.currentTime,dur=0.6;
+    const len=ac.sampleRate*dur|0,buf=ac.createBuffer(1,len,ac.sampleRate),d=buf.getChannelData(0);
+    let last=0; for(let i=0;i<len;i++){ last=last*0.97+(Math.random()*2-1)*0.03; d[i]=last*2.2; }
+    const s=ac.createBufferSource(); s.buffer=buf;
+    const f=ac.createBiquadFilter(); f.type='bandpass'; f.Q.value=1.4;
+    f.frequency.setValueAtTime(300,t);
+    f.frequency.exponentialRampToValueAtTime(3200,t+dur);
+    const g=ac.createGain();
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(0.22,t+0.12);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    s.connect(f); f.connect(g); g.connect(this.bus()); s.start(t);
+  },
+  /** 走廊启动轰鸣：含中频层（手机外放 300-1000Hz 可闻） */
+  roar(){
+    if(this.muted()) return; const ac=this.ac(); if(!ac) return;
+    const t=ac.currentTime,dur=1.6;
+    const buf=ac.createBuffer(1,ac.sampleRate*dur|0,ac.sampleRate);
+    const d=buf.getChannelData(0); let last=0;
+    for(let i=0;i<d.length;i++){ const n=Math.random()*2-1; last=last*0.985+n*0.015; d[i]=last*3.2; }
+    const src=ac.createBufferSource(); src.buffer=buf;
+    const g=ac.createGain(),f=ac.createBiquadFilter();
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(0.5,t+0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    f.type='lowpass'; f.frequency.setValueAtTime(160,t); f.frequency.exponentialRampToValueAtTime(60,t+dur);
+    src.connect(f); f.connect(g); g.connect(this.bus()); src.start(t);
+    const o=ac.createOscillator(),og=ac.createGain();
+    o.type='sine'; o.frequency.setValueAtTime(38,t); o.frequency.exponentialRampToValueAtTime(24,t+dur);
+    og.gain.setValueAtTime(0.0001,t); og.gain.exponentialRampToValueAtTime(0.4,t+0.05); og.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    o.connect(og); og.connect(this.bus()); o.start(t); o.stop(t+dur);
+    // 中频可闻层
+    const o2=ac.createOscillator(),g2=ac.createGain(),f2=ac.createBiquadFilter();
+    o2.type='sawtooth'; o2.frequency.setValueAtTime(90,t);
+    o2.frequency.exponentialRampToValueAtTime(46,t+dur);
+    f2.type='lowpass'; f2.frequency.setValueAtTime(700,t); f2.frequency.exponentialRampToValueAtTime(220,t+dur);
+    g2.gain.setValueAtTime(0.0001,t); g2.gain.exponentialRampToValueAtTime(0.22,t+0.08);
+    g2.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    o2.connect(f2); f2.connect(g2); g2.connect(this.bus()); o2.start(t); o2.stop(t+dur);
+  },
+  /** 射灯电流嗡鸣：增益曲线前 30% 到 92%（与光强 e=1-(1-t)^3 同帧到顶） */
+  buzz(){
+    if(this.muted()) return; const ac=this.ac(); if(!ac) return;
+    const t=ac.currentTime,dur=1.6;
+    const o=ac.createOscillator(),g=ac.createGain();
+    o.type='sawtooth'; o.frequency.setValueAtTime(110,t);
+    const N=24,curve=new Float32Array(N);
+    for(let i=0;i<N;i++){ const x=i/(N-1); curve[i]=0.0001+0.12*Math.pow(x,0.35); }
+    g.gain.setValueCurveAtTime(curve,t,dur);
+    g.gain.exponentialRampToValueAtTime(0.001,t+dur+0.05);
+    const f=ac.createBiquadFilter(); f.type='bandpass'; f.frequency.value=700; f.Q.value=1.2;
+    o.connect(f); f.connect(g); g.connect(this.bus()); o.start(t); o.stop(t+dur+0.1);
+  },
+  snap(){ this.noise(0.25,0.5,'highpass',1200); },
+  /** 证书到位确认：上行三音（区别于 snap） */
+  arrive(){
+    if(this.muted()) return; const ac=this.ac(); if(!ac) return;
+    const t=ac.currentTime;
+    [523.25,659.25,783.99].forEach((f,i)=>{
+      const o=ac.createOscillator(),g=ac.createGain();
+      o.type='triangle'; o.frequency.value=f;
+      g.gain.setValueAtTime(0.0001,t+i*0.09);
+      g.gain.exponentialRampToValueAtTime(0.16,t+i*0.09+0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001,t+i*0.09+0.9);
+      o.connect(g); g.connect(this.bus()); o.start(t+i*0.09); o.stop(t+i*0.09+0.95);
+    });
+  },
+  step(vol){ this.noise(0.09,vol,'bandpass',320,1.1); },
+
+  /* ---- 环境乐：速度联动节奏/音量，绝对时间校准 ---- */
+  startAmbient(){ if(this._ambTimer) return; this._ambStep=0; this._ambSpeed=0.3; this._ambNext=performance.now(); this._ambTick(); },
+  setAmbientSpeed(sp){
+    const v=Math.min(Math.max(sp,0.05),1);
+    if(Math.abs(v-this._ambSpeed)<0.04) return;
+    this._ambSpeed=v;
+    if(this._ambTimer){ clearTimeout(this._ambTimer); this._ambTimer=null; this._ambTick(); } // 立即重排
+  },
+  stopAmbient(){ if(this._ambTimer){ clearTimeout(this._ambTimer); this._ambTimer=null; } },
+  stopAll(){ this.stopAmbient(); },
+  _ambTick(){
+    if(this._ambTimer) clearTimeout(this._ambTimer);
+    const sp=this._ambSpeed;
+    if(this.muted()||!this.ac()){
+      this._ambTimer=setTimeout(()=>this._ambTick(),400);
+      return;
+    }
+    const notes=[261.63,293.66,329.63,392.00,440.00];
+    const step=this._ambStep;
+    const f=notes[step%notes.length];
+    const vol=0.10+0.20*sp;
+    this.tone(f,null,0.55,vol,'triangle');
+    if(step%2===0) this.tone(f/2,null,0.95,vol*0.5,'sine');
+    this._ambStep++;
+    this._ambNext+=1300-920*sp;
+    this._ambTimer=setTimeout(()=>this._ambTick(),Math.max(0,this._ambNext-performance.now()));
+  }
+};
+export {SFX};
