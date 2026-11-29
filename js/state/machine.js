@@ -75,15 +75,30 @@ const STATES={
       // 不能静默跳过 —— 视频是流程的核心环节。
       const needGesture=()=>{
         $('rainHint').textContent='点一下播放';
+        let done=false;
         const onTap=()=>{
+          if(done) return;
+          done=true;
           $('rainHint').textContent='';
           v.muted=false; v.volume=1;
           const p=v.play();
           if(p&&p.then) p.then(showIt).catch(()=>{ m.machine.transition('walk'); });
           else showIt();
           $('rainVideoStage').removeEventListener('pointerdown',onTap,true);
+          clearTimeout(fallbackTimer);
         };
         $('rainVideoStage').addEventListener('pointerdown',onTap,true);
+        // 兜底：4 秒内用户没点 → 静默播放（至少要有画面），再不行才跳过
+        const fallbackTimer=setTimeout(()=>{
+          if(done) return;
+          done=true;
+          $('rainHint').textContent='';
+          $('rainVideoStage').removeEventListener('pointerdown',onTap,true);
+          try{ v.muted=true; }catch(e){}          // 退而求其次：静音但有画面
+          const p=v.play();
+          if(p&&p.then) p.then(showIt).catch(()=>{ m.machine.transition('walk'); });
+          else showIt();
+        },4000);
       };
       v.play().then(showIt).catch(()=>{
         setTimeout(()=>{
@@ -143,7 +158,9 @@ const STATES={
   },
   letter:{
     enter(m){
-      SFX.snap();
+      // 不用 snap：射灯全亮时（e>0.92）已经响过一次 snap，
+      // 背靠背两次高频噪声像「卡壳」。这里用上行三音的 arrive 更合适。
+      SFX.arrive();
       $('letterHint').textContent='恭喜！点击任意处再来一次';
     }
   }

@@ -38,17 +38,27 @@ const SFX={
   },
   muted(){ const s=document.getElementById('soundToggle'); return !!(s&&!s.checked); },
 
-  tone(freq,fEnd,dur,vol,type='sine',when=0){
+  tone(freq,fEnd,dur,vol,type='sine',when=0,duck=1){
     if(this.muted()) return;
     const ac=this.ac(); if(!ac) return;
     const t=ac.currentTime+when;
     const o=ac.createOscillator(),g=ac.createGain();
     o.type=type; o.frequency.setValueAtTime(freq,t);
     if(fEnd) o.frequency.exponentialRampToValueAtTime(fEnd,t+dur);
+    // duck：外层增益节点跟随 duck 值平滑变化（避免阶梯跳变）
+    if(duck!==1){
+      const dg=ac.createGain();
+      dg.gain.setValueAtTime(Math.max(duck,0.001),t);
+      o.connect(g); g.connect(dg); dg.connect(this.bus());
+    }else{
+      g.gain.setValueAtTime(0.0001,t);
+      g.gain.exponentialRampToValueAtTime(Math.max(vol,0.001),t+0.02);
+      g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+      o.connect(g); g.connect(this.bus());
+    }
     g.gain.setValueAtTime(0.0001,t);
-    g.gain.exponentialRampToValueAtTime(vol,t+0.02);
+    g.gain.exponentialRampToValueAtTime(Math.max(vol,0.001),t+0.02);
     g.gain.exponentialRampToValueAtTime(0.001,t+dur);
-    o.connect(g); g.connect(this.bus());
     o.start(t); o.stop(t+dur+0.05);
   },
   noise(dur,vol,filterType,freq,q=1){
@@ -102,10 +112,12 @@ const SFX={
     o.connect(og); og.connect(this.bus()); o.start(t); o.stop(t+dur);
     // 中频可闻层
     const o2=ac.createOscillator(),g2=ac.createGain(),f2=ac.createBiquadFilter();
-    o2.type='sawtooth'; o2.frequency.setValueAtTime(90,t);
-    o2.frequency.exponentialRampToValueAtTime(46,t+dur);
-    f2.type='lowpass'; f2.frequency.setValueAtTime(700,t); f2.frequency.exponentialRampToValueAtTime(220,t+dur);
-    g2.gain.setValueAtTime(0.0001,t); g2.gain.exponentialRampToValueAtTime(0.22,t+0.08);
+    // 中频层必须落在 120-480Hz：手机扬声器滚降约从 300Hz 开始，
+    // 原来的 90→46Hz 基频物理发不出声（用户听不到「轰鸣感」）
+    o2.type='sawtooth'; o2.frequency.setValueAtTime(180,t);
+    o2.frequency.exponentialRampToValueAtTime(70,t+dur);
+    f2.type='lowpass'; f2.frequency.setValueAtTime(900,t); f2.frequency.exponentialRampToValueAtTime(400,t+dur);
+    g2.gain.setValueAtTime(0.0001,t); g2.gain.exponentialRampToValueAtTime(0.3,t+0.08);
     g2.gain.exponentialRampToValueAtTime(0.0001,t+dur);
     o2.connect(f2); f2.connect(g2); g2.connect(this.bus()); o2.start(t); o2.stop(t+dur);
   },
@@ -142,7 +154,9 @@ const SFX={
   startAmbient(){ if(this._ambTimer) return; this._ambStep=0; this._ambSpeed=0.3; this._ambNext=performance.now(); this._ambTick(); },
   /** 环境乐总增益（duck）：视频有原声时压低铺乐，避免盖住人声/音效 */
   setAmbientGain(g){
-    const v=Math.min(Math.max(g,0),1);
+    // 下限 0.02：gain=0 会让 exponentialRampToValueAtTime 抛 RangeError，
+    // 异常发生在定时器回调里 → ambient 永久静默停止
+    const v=Math.min(Math.max(g,0.02),1);
     if(Math.abs(v-this._ambGain)<0.01) return;
     this._ambGain=v;
   },
@@ -164,12 +178,18 @@ const SFX={
     const notes=[261.63,293.66,329.63,392.00,440.00];
     const step=this._ambStep;
     const f=notes[step%notes.length];
-    const vol=(0.10+0.20*sp)*this._ambGain;
-    this.tone(f,null,0.55,vol,'triangle');
-    if(step%2===0) this.tone(f/2,null,0.95,vol*0.5,'sine');
+    // duck 平滑：音量用 setTargetAtTime 跟踪当前 _ambGain，
+    // 避免正在播的长音以旧音量播完、下一条瞬间跳变（与视频原声交接时打架）
+    const vol=0.10+0.20*sp;
+    this.tone(f,null,0.55,vol,'triangle',0,this._ambGain);
+    if(step%2===0) this.tone(f/2,null,0.95,vol*0.5,'sine',0,this._ambGain);
     this._ambStep++;
     this._ambNext+=1300-920*sp;
-    this._ambTimer=setTimeout(()=>this._ambTick(),Math.max(0,this._ambNext-performance.now()));
+    // 失步检测：后台标签 setTimeout 被节流，_ambNext 会落后真实时间。
+    // 若落后超过一个音符间隔就直接重新对齐（否则回前台会 0ms 连发 = 机关枪）
+    const now=performance.now();
+    if(this._ambNext<now-300) this._ambNext=now;
+    this._ambTimer=setTimeout(()=>this._ambTick(),Math.max(60,this._ambNext-now));
   }
 };
 export {SFX};

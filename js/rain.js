@@ -48,7 +48,14 @@ const App={
     $('soundToggle').addEventListener('change',()=>{
       SFX.click();
       SFX.setMuted(!$('soundToggle').checked);
-      if(SFX.muted()) SFX.stopAmbient();
+      if(SFX.muted()){
+        SFX.stopAmbient();
+      }else if(this.phase==='video'||this.phase==='walk'){
+        // 重新打开声音必须恢复 ambient，否则铺乐永远消失（氛围断裂）
+        SFX.startAmbient();
+        SFX.setAmbientSpeed(this.phase==='video'?0.4:0.6);
+        SFX.setAmbientGain(this.phase==='video'?0.12:0.6);
+      }
     });
     addEventListener('resize',()=>{ this.rain.onResize(); this.letter.onResize(); });
     // 首次用户手势：恢复 AudioContext + 预解锁视频播放权限
@@ -64,10 +71,21 @@ const App={
     document.addEventListener('contextmenu',e=>e.preventDefault());
     // 切后台：video 阶段直接跳走廊
     document.addEventListener('visibilitychange',()=>{
-      if(document.hidden) return;
+      if(document.hidden){
+        // 切后台：停掉 ambient（后台 setTimeout 被节流，回前台会失步爆发）
+        SFX.stopAmbient();
+        return;
+      }
+      // 回前台
       if(this.phase==='video'){
         const v=$('rainVideo');
         if(v.paused) this.machine.transition('walk');
+      }
+      // 恢复 ambient（按当前阶段的 duck 值）
+      if(this.phase==='video'||this.phase==='walk'){
+        SFX.startAmbient();
+        SFX.setAmbientSpeed(this.phase==='video'?0.4:0.6);
+        SFX.setAmbientGain(this.phase==='video'?0.12:0.6);
       }
     });
   },

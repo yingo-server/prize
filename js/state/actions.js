@@ -68,7 +68,8 @@ const Actions={
     await Config.load();                    // 配置竞态兜底（Promise 缓存，真实等待）
     host.switchCount=host.rain.switchCount||0;
     host.prize=Prize.draw({banPenalty:host.banPenalty,switched:host.switchCount>0});
-    SFX.pop();
+    // 注意：这里不再补第二个 pop —— tear 开头已播过，
+    // 两个 320→80Hz 正弦同相位叠加 ≈ +6dB 爆音
     setTimeout(()=>host.machine.transition('video'),350);
   },
 
