@@ -92,13 +92,17 @@ const Actions={
     $('rainHint').textContent='';
     SFX.pop();
 
-    // ① 手势内同步解锁视频（静音起播再暂停，解锁状态保留）
+    // ① 手势内同步解锁视频（必须在此处做：这是用户真正交互的时刻，
+    //    且此时视频文件大概率已就绪；页面加载时的首次 pointerdown 可能
+    //    发生在视频加载完成之前，play() 会因无数据而失败）
     Actions.unlockVideo();
     // ② 手势内同步恢复 AudioContext（同样受手势限制）
     SFX.ac();
 
     await Config.load();                    // 配置竞态兜底（Promise 缓存，真实等待）
-    host.switchCount=host.rain.switchCount||0;
+    // 切换计数以 3D 场景为准（host.switchCount 只是镜像）。
+    // 用 Math.max 而非直接赋值，避免某条路径把计数覆盖成 0。
+    host.switchCount=Math.max(host.switchCount||0,host.rain.switchCount||0);
     // auto=true 表示用户没主动确认就被自动撕开 → 按「未同意赌局」处理，排除惩罚
     host.prize=Prize.draw({
       banPenalty:host.banPenalty||auto,
@@ -121,6 +125,12 @@ const Actions={
     const v=document.getElementById('rainVideo');
     if(!v) return;
     if(this._unlockDone) return;
+    // 元数据未就绪时 play() 必定失败（无数据可播）→ 不锁定，
+    // 允许后续手势重试。同时主动触发预加载，提高下次成功率。
+    if(v.readyState<1){
+      try{ v.preload='auto'; v.load(); }catch(e){}
+      return;
+    }
     this._unlockDone=true;
     /* 必须在**正式元素**上解锁。
        Chrome 的自动播放解锁是按元素记录的（MediaElement::OnUserGesture 只

@@ -62,10 +62,12 @@ const STATES={
       // 舞台层不透明、不透明色，直接盖住红包雨（无中间态）
       $('rainVideoStage').style.opacity='1';
       $('rainVideoStage').style.zIndex='54';
-      // 视频原声正常播放；ambient 压低到 12% 只做铺底，不再盖住原声
-      SFX.startAmbient();
-      SFX.setAmbientSpeed(0.4);
-      SFX.setAmbientGain(0.12);
+      /* 视频阶段**完全停止 ambient**：
+         视频原声本身很轻（实测 mean -23.4dB / max -9.4dB），
+         再叠加 WebAudio 铺乐就会被盖住 —— 这正是用户报告的
+         「视频声音被 WebAudio 覆盖」。让原声独占，走廊段再恢复铺乐。 */
+      SFX.stopAmbient();
+      SFX.setAmbientGain(0);
       v.onended=()=>m.machine.transition('walk');
       // 已在 tear 的用户手势内解锁（muted=false 已建立有声播放权限）。
       // 此处若仍失败则重试一次；绝不改成 muted=true —— 那会让视频彻底无声。
@@ -156,7 +158,8 @@ const STATES={
       m.letter.setPrize(m.prize.name,m.prize.emoji,m.prize.tier);
       m.letter.show();
       SFX.roar();                            // 启动轰鸣
-      SFX.setAmbientGain(0.6);               // 走廊段铺乐恢复
+      SFX.startAmbient();                     // 走廊段恢复铺乐
+      SFX.setAmbientGain(0.6);
       m.letter.onSpeed=sp=>SFX.setAmbientSpeed(sp/2.2);
       m.letter.onSpotStart=()=>SFX.buzz();
       m.letter.onSpotFull=()=>SFX.snap();

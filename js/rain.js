@@ -63,9 +63,12 @@ const App={
         SFX.stopAmbient();
       }else if(this.phase==='video'||this.phase==='walk'){
         // 重新打开声音必须恢复 ambient，否则铺乐永远消失（氛围断裂）
-        SFX.startAmbient();
-        SFX.setAmbientSpeed(this.phase==='video'?0.4:0.6);
-        SFX.setAmbientGain(this.phase==='video'?0.12:0.6);
+        // video 阶段原声独占，不起 ambient（否则会盖住视频原声）
+        if(this.phase!=='video'){
+          SFX.startAmbient();
+          SFX.setAmbientSpeed(0.6);
+          SFX.setAmbientGain(0.6);
+        }
       }
     });
     // resize 合并到一帧执行（连续 resize 事件会重建多次）
@@ -121,9 +124,12 @@ const App={
       }
       // 恢复 ambient（按当前阶段的 duck 值）
       if(this.phase==='video'||this.phase==='walk'){
-        SFX.startAmbient();
-        SFX.setAmbientSpeed(this.phase==='video'?0.4:0.6);
-        SFX.setAmbientGain(this.phase==='video'?0.12:0.6);
+        // video 阶段原声独占，不起 ambient（否则会盖住视频原声）
+        if(this.phase!=='video'){
+          SFX.startAmbient();
+          SFX.setAmbientSpeed(0.6);
+          SFX.setAmbientGain(0.6);
+        }
       }
     });
   },
@@ -149,3 +155,5 @@ if(document.readyState==='loading'){
   App.init();
 }
 window.App=App;
+// 调试出口：便于在 DevTools/自动化里检查音频与场景状态
+window.SFX=SFX;
