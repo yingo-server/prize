@@ -148,8 +148,44 @@ class RainScene3D{
       :this.items;
     const hits=this.ray.intersectObjects(candidates);
     if(!hits.length) return false;
-    const obj=hits[0].object;
-    if(this.picked===obj) return 'picked';      // 点原红包=确认撕开
+    /* 命中判定优先级：先看有没有命中「非 picked」的红包。
+       聚焦后 picked 被 dolly-in 移到屏幕正中并放大 1.15 倍，
+       射线几乎必然先命中它 —— 若直接取 hits[0]，
+       用户想「切换到旁边那个红包」却总是被判成「点原红包=拆开」，
+       切换功能形同虚设。
+       故：只要这一射线还打到了别的红包，就优先视为切换目标；
+           只有当射线只命中 picked（或别的红包都被遮挡）时才是「拆开」。 */
+    /* 命中判定（屏幕空间）：
+       聚焦后 picked 被 dolly-in 移到 z=4.7（比其它红包近得多），
+       射线必然先命中它 —— 若直接取 hits[0]，
+       用户点「旁边那个红包」永远会被判成「点原红包=拆开」，切换形同虚设。
+       反过来，若一律优先其它红包，用户想点 picked 拆开又会失效。
+       正确做法：按**屏幕位置**判断意图 ——
+         点击落在 picked 的屏幕范围内 → 拆开
+         否则 → 切换到该位置上的其它红包
+       这与用户直觉一致：看着哪个红包就点哪个。 */
+    const proj=v=>{const p=v.clone().project(this.camera);return {x:(p.x*0.5+0.5)*innerWidth,y:(-p.y*0.5+0.5)*innerHeight};};
+    let obj=null;
+    if(this.picked){
+      const pp=proj(this.picked.position);
+      // picked 的屏幕半径：投影其缩放后的包围盒半宽
+      const halfW=this.picked.scale.x*0.45*(innerHeight/2)/
+        (Math.tan(this.camera.fov*Math.PI/360)*Math.abs(this.picked.position.z-this.camera.position.z));
+      const dx=clientX-pp.x, dy=clientY-pp.y;
+      const inPicked=Math.sqrt(dx*dx+dy*dy)<=halfW;
+      if(inPicked){
+        obj=this.picked;                  // 点在选中红包上 = 确认拆开
+      }else{
+        // 否则找该屏幕位置上的其它红包（取射线命中里最远的未被 picked 遮挡者）
+        const other=hits.find(h=>h.object!==this.picked);
+        obj=other?other.object:(hits[0].object===this.picked?null:hits[0].object);
+        if(!obj) return 'picked';        // 射线只打到 picked → 视为点它
+      }
+    }else{
+      obj=hits[0].object;
+    }
+    if(!obj) return false;
+    if(this.picked===obj) return 'picked';      // 点原红包=确认拆开
     const isSwitch=!!this.picked;
     if(isSwitch){
       // 旧红包释放：退出画面，不再可被切换回去
