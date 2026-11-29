@@ -140,7 +140,6 @@ const Actions={
     $('rainVideoStage').style.display='none';
     $('rainVideoStage').style.opacity='1';
     $('rainGL').style.display='';
-    $('rainDim').classList.remove('show');
     $('rainHint').textContent='点红包';
   },
   /** walk 完成回调 + 兜底 */

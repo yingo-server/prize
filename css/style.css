@@ -67,49 +67,6 @@ body{
   text-shadow:0 1px 6px rgba(0,0,0,.8);
 }
 
-/* ---------- 聚焦与撕开 ---------- */
-#rainDim{
-  position:fixed;inset:0;z-index:50;background:#000;
-  opacity:0;transition:opacity .45s ease;pointer-events:none;display:none;
-}
-#rainDim.show{opacity:1}
-#rainFocusWrap{
-  position:fixed;inset:0;z-index:51;display:none;
-  align-items:center;justify-content:center;
-}
-#rainFocusEnv{
-  position:relative;width:min(52vw,240px);aspect-ratio:3/4.2;cursor:pointer;
-  animation:rainZoom .45s cubic-bezier(.2,.8,.3,1) both;
-  filter:drop-shadow(0 12px 36px rgba(0,0,0,.6));
-}
-@keyframes rainZoom{from{transform:scale(.4);opacity:.5}to{transform:scale(1);opacity:1}}
-#rainFocusEnv .half{position:absolute;left:0;width:100%;overflow:hidden}
-#rainFocusEnv .top-half{top:0;height:52%;border-radius:8px 8px 0 0}
-#rainFocusEnv .bottom-half{bottom:0;height:48%;border-radius:0 0 8px 8px}
-#rainFocusEnv .half .inner{
-  position:absolute;left:0;width:100%;aspect-ratio:3/4.2;
-  background:linear-gradient(160deg,#ef4d42,#c62828 55%,#b71c1c);
-}
-#rainFocusEnv .top-half .inner{top:0}
-#rainFocusEnv .bottom-half .inner{bottom:0}
-#rainFocusEnv .top-half .flap{
-  position:absolute;top:0;left:0;right:0;height:75%;z-index:2;
-  background:linear-gradient(172deg,#e5483d,#a91f1f);
-  clip-path:polygon(0 0,100% 0,50% 100%);
-}
-#rainFocusEnv.tear .top-half{animation:tearUp .5s cubic-bezier(.5,0,.8,.4) forwards}
-#rainFocusEnv.tear .bottom-half{animation:tearDown .5s cubic-bezier(.5,0,.8,.4) forwards}
-@keyframes tearUp{to{transform:translateY(-135%) rotate(-7deg)}}
-@keyframes tearDown{to{transform:translateY(135%) rotate(5deg)}}
-.seal-main{
-  position:absolute;top:37%;left:50%;transform:translate(-50%,-50%);
-  width:26%;aspect-ratio:1;border-radius:50%;z-index:4;
-  background:radial-gradient(circle at 35% 30%,#ffe27a,#f0c040 45%,#c8950e 85%,#a97b0a);
-  box-shadow:0 2px 5px rgba(0,0,0,.45);
-  display:grid;place-items:center;
-  font-size:36px;color:#7a1220;font-weight:700;cursor:pointer;
-}
-
 /* ---------- 视频过渡 ---------- */
 /* 舞台层必须透明：黑底会在视频/走廊淡入期间盖住下层 → 视觉上的黑屏闪现 */
 #rainVideoStage{position:fixed;inset:0;z-index:52;display:none;background:transparent;transition:none}

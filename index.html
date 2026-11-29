@@ -10,13 +10,9 @@
 <!-- 红包雨 3D 舞台（常驻主界面） -->
 <canvas id="rainGL"></canvas>
 
-<!-- 聚焦红包（撕开动画） -->
-<div id="rainDim"></div>
-<div id="rainFocusWrap"><div id="rainFocusEnv">
-  <div class="half top-half"><div class="inner"><div class="flap"></div></div></div>
-  <div class="half bottom-half"><div class="inner"></div></div>
-  <div class="seal-main" id="rainSealMain">福</div>
-</div></div>
+<!-- 说明：原 DOM 红包聚焦层（#rainFocusWrap / #rainFocusEnv / #rainSealMain / #rainDim）
+     已移除 —— 聚焦与撕开完全由 3D 场景（dolly-in + 状态机）承担，
+     那套 DOM 层从未被激活，属于死代码，且其 aspect-ratio 在 WebView 不受支持。 -->
 
 <!-- 绿幕视频过渡 -->
 <div id="rainVideoStage"><video id="rainVideo" src="rain/greenscreen.mp4" playsinline></video></div>
