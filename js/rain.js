@@ -135,7 +135,7 @@ const App={
     this.rain=new RainScene3D($('rainGL'));
     this.letter=new CorridorScene($('letterGL'));
     this.rain.start();
-    $('rainHint').textContent='点击任意红包';
+    $('rainHint').textContent='点红包';
     this.bind();
   },
   bind(){
@@ -146,7 +146,7 @@ const App={
       if(this.rain.pick(e.clientX,e.clientY)){
         this.phase='focus';
         SFX.pop();
-        $('rainHint').textContent='再点一下，拆开红包';
+        $('rainHint').textContent='再点一下拆开';
         // dolly-in 完成后等待用户再点一次拆开；同时挂 3.5s 超时自动推进（防呆）
         this._tearTimer=setTimeout(()=>{ if(this.phase==='focus') this.tearTransition(); },3500);
       }
@@ -218,10 +218,10 @@ const App={
     $('rainHint').textContent='';
     this.letter.setPrize(this.prize.name,this.prize.emoji);
     this.letter.show();
-    this.letter.onTearDone=()=>{ $('letterHint').textContent='点击任意处再来一次'; };
+    this.letter.onTearDone=null;
     setTimeout(()=>{
       this.letter.startWalk();
-      $('letterHint').textContent='正在走向邀请函…';
+      $('letterHint').textContent='';
       SFX.startAmbient();                      // 走廊推进全程配乐（五声音阶）
       SFX.roar();                              // 启动轰鸣叠加
       // 射灯音效钩子：起音嗡鸣 + 全亮 snap（声画同帧）
@@ -241,7 +241,7 @@ const App={
       this.phase='letter';
       SFX.snap();
       // ambient 已在走廊启动时开始，这里保持播放
-      $('letterHint').textContent='恭喜！点击任意处再来一次';
+      $('letterHint').textContent='再来一次';
     };
     setTimeout(()=>{
       if(this.phase==='walk'&&!this.letter.walkDone){
@@ -263,11 +263,11 @@ const App={
     SFX.stopAmbient();
     $('letterHint').textContent='';
     $('rainGL').style.display='';
-    $('rainHint').textContent='点击任意红包';
+    $('rainHint').textContent='点红包';
     this.letter.hide();
     $('rainLetterStage').style.display='none';
     $('letterHint').textContent='';
-    $('rainHint').textContent='点击任意红包';
+    $('rainHint').textContent='点红包';
     // 重置红包雨
     this.rain.focusing=false;this.rain.picked=null;this.rain.focusT=0;
     this.rain.camera.position.z=7;
