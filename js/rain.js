@@ -1,7 +1,7 @@
 /* 红包雨主逻辑（全 3D）：
    3D 红包雨 → 点击 dolly-in 聚焦 → 黑场撕开过渡 → 绿幕视频 → 3D 走廊 → 邀请函 */
 import { RainScene3D } from './rain3d.js';
-import { CorridorScene } from './corridor.js';
+import { CorridorScene } from './corridor.js?v=63';
 
 const $=id=>document.getElementById(id);
 let PRIZES=[
@@ -72,6 +72,18 @@ const SFX={
     og.gain.setValueAtTime(0.0001,t);og.gain.exponentialRampToValueAtTime(0.5,t+0.05);og.gain.exponentialRampToValueAtTime(0.0001,t+dur);
     o.connect(og);og.connect(ac.destination);o.start(t);o.stop(t+dur);
   },
+  buzz(){
+    if(this.muted())return;const ac=this.ac();if(!ac)return;
+    const t=ac.currentTime,dur=1.6;
+    const o=ac.createOscillator(),g=ac.createGain();
+    o.type='sawtooth';
+    o.frequency.setValueAtTime(50,t);
+    g.gain.setValueAtTime(0.001,t);
+    g.gain.exponentialRampToValueAtTime(0.12,t+dur);   // 渐强=光渐亮
+    g.gain.exponentialRampToValueAtTime(0.001,t+dur+0.05);
+    const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=180;f.Q.value=2;
+    o.connect(f);f.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+dur+0.1);
+  },
   snap(){
     if(this.muted())return;const ac=this.ac();if(!ac)return;
     const t=ac.currentTime;
@@ -114,23 +126,9 @@ const App={
     // 视频加载失败兜底：3.5s 未起播直接跳走廊
     v.addEventListener('error',()=>{ if(this.phase==='video') this.showLetter(); });
     v.addEventListener('stalled',()=>{ setTimeout(()=>{ if(this.phase==='video'&&v.paused) this.showLetter(); },3000); });
-    // 点击邀请函 → 居中 → 0.5s 拆开
+    // 点击证书舞台 → 重新开始（证书到位即终态，免拆除）
     $('rainLetterStage').addEventListener('click',()=>{
-      if(this.phase==='letter'){
-        this.phase='opening';
-        SFX.click();
-        this.letter.focus();
-        $('letterHint').textContent='';
-        setTimeout(()=>{
-          this.phase='opened';
-          SFX.pop();
-          this.letter.open();
-        },500);
-      }else if(this.phase==='opened'&&this.letter.paperT>=1){
-        this.restart();
-      }else if(this.phase==='opened'){
-        $('letterHint').textContent='…';
-      }
+      if(this.phase==='letter') this.restart();
     });
     // 设置悬浮窗
     const pop=$('settingsPop'),mask=$('popMask');
@@ -167,7 +165,7 @@ const App={
     this.phase='tearing';
     this.prize=drawPrize();          // 拆开瞬间才定奖（公平感）
     $('rainHint').textContent='';
-    SFX.pop();SFX.roar();
+    SFX.pop();
     // 撕开音后视频亮起：黑场 0.35s 让暗部自然衔接
     setTimeout(()=>{
       this.phase='video';
@@ -193,7 +191,10 @@ const App={
     setTimeout(()=>{
       this.letter.startWalk();
       $('letterHint').textContent='正在走向邀请函…';
-      // walkDone 回调驱动：到位即射灯+解锁（不再用墙钟定时器）
+      SFX.roar();                              // 推进启动轰鸣（与画面同步）
+      // 射灯音效钩子：起音嗡鸣 + 全亮 snap（声画同帧）
+      this.letter.onSpotStart=()=>SFX.buzz();
+      this.letter.onSpotFull=()=>SFX.snap();
       this._waitWalk();
     },400);
   },
@@ -202,7 +203,8 @@ const App={
     this.letter.onWalkDone=()=>{
       this.phase='letter';
       SFX.snap();
-      $('letterHint').textContent='点击邀请函拆开';
+      SFX.startAmbient();            // 接替视频声音，避免突然安静
+      $('letterHint').textContent='恭喜！点击任意处再来一次';
     };
     setTimeout(()=>{
       if(this.phase==='walk'&&!this.letter.walkDone){
@@ -221,6 +223,7 @@ const App={
   },
   restart(){
     this.phase='rain';
+    SFX.stopAmbient();
     $('letterHint').textContent='';
     $('rainGL').style.display='';
     $('rainHint').textContent='点击任意红包';

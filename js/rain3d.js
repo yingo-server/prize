@@ -16,7 +16,7 @@ class RainScene3D{
 
     this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color(0x140d06);
-    this.scene.fog=new THREE.Fog(0x140d06,10,34);
+    this.scene.fog=new THREE.Fog(0x140d06,7,26);
 
     this.camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,0.1,60);
     this.camera.position.set(0,0,7);
@@ -89,7 +89,7 @@ class RainScene3D{
   /* 列布局红包，奇数列向下偶数列向上，三层纵深 */
   _buildRain(){
     while(this.items.length){ const m=this.items.pop(); this.scene.remove(m); }
-    const n=innerWidth<400?4:innerWidth<600?5:innerWidth<900?7:9;
+    const n=innerWidth<400?3:innerWidth<600?4:innerWidth<900?5:7;
     const zMain=3;
     const d=this.camera.position.z-zMain;
     const worldW=2*Math.tan(this.camera.fov*Math.PI/360)*d*this.camera.aspect;
@@ -97,26 +97,26 @@ class RainScene3D{
     const colW=worldW/n;
     for(let c=0;c<n;c++){
       const dir=c%2===0?1:-1;
-      const count=6;
+      const count=4;
       for(let k=0;k<count;k++){
         const m=new THREE.Mesh(this.envGeo,this.envMats);
-        const s=0.85+Math.random()*0.2;
+        const layer=Math.random();
+        const s=(layer<0.62?1.0:0.78)+Math.random()*0.18;
         m.scale.setScalar(s);
         m.rotation.z=(Math.random()-0.5)*0.16;
         m.rotation.y=(Math.random()-0.5)*0.3;
         m.position.x=-worldW/2+colW*(c+0.5)+(Math.random()-0.5)*0.3;
-        const layer=Math.random();
         m.position.z=layer<0.62?zMain:(layer<0.87?zMain-3.5:zMain-8);
-        const span=worldH*1.5;
+        const span=worldH*1.75;
         let y=-span/2+((k+Math.random()*0.6)/count)*span;
         if(dir<0) y=-y;
         m.position.y=y;
-        m.userData={dir,speed:1.5+Math.random()*0.9,span,baseRotZ:m.rotation.z};
+        m.userData={dir,speed:1.5+Math.random()*0.9,span,baseRotZ:m.rotation.z,phase:Math.random()*6.28};
         this.scene.add(m);
         this.items.push(m);
       }
     }
-    this.span=worldH*1.5;
+    this.span=worldH*1.75;
   }
 
   /* 点击拾取（返回是否命中） */
@@ -167,11 +167,15 @@ class RainScene3D{
     if(!this.focusing){
       for(const m of this.items){
         const u=m.userData;
-        m.position.y+=u.dir*u.speed*dt;
+        // 速度按深度分层：近层快远层慢（视差感）
+        const depthFactor=1+(3-m.position.z)*0.06;
+        m.position.y+=u.dir*u.speed*depthFactor*dt;
         if(u.dir>0&&m.position.y>u.span/2) m.position.y-=u.span;
         if(u.dir<0&&m.position.y<-u.span/2) m.position.y+=u.span;
-        m.rotation.z=u.baseRotZ+Math.sin(m.position.y*0.6+t)*0.08;
-        m.rotation.y=Math.sin(m.position.y*0.4+t*0.7)*0.22;
+        // 翻转+摆动增强（红包有"翻滚"生命力）
+        m.rotation.z=u.baseRotZ+Math.sin(m.position.y*0.8+t*1.4)*0.16;
+        m.rotation.y=Math.sin(m.position.y*0.5+t*0.9)*0.38;
+        m.rotation.x=Math.sin(t*0.7+u.phase)*0.10;   // 轻微前后倾
       }
     }
     this._updateFocus(dt);

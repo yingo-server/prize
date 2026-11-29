@@ -33,7 +33,6 @@ class CorridorScene{
     this.spotT=0;this.spotDone=false;
     this.focusT=0;this.focusing=false;
     this.tearT=0;this.tearing=false;
-    this.paperT=0;
     this.clock=new THREE.Clock();
     this._loop=this._loop.bind(this);
   }
@@ -160,9 +159,6 @@ class CorridorScene{
     this.scene.add(this.env);
     this.envHomePos=this.env.position.clone();
     this.envHomeRot=this.env.rotation.clone();
-    this.paper=this._paper();
-    this.paper.visible=false;
-    this.scene.add(this.paper);
 
     /* ----- 射灯（主光）：柔和暖光，宽衰减 ----- */
     this.spot=new THREE.SpotLight(0xffdf9e,0,22,Math.PI/6.2,0.75,0.9);
@@ -194,10 +190,20 @@ class CorridorScene{
     this.camera.position.set(0,1.55,0);
     this.camera.lookAt(0,1.3,-8);
     this.camStart=this.camera.position.clone();
-    // 中段高点（快抵达时上摇升高）
-    this.camRise=new THREE.Vector3(0,2.6,-this.LEN+8.5);
-    // 终点：抬升至 2.2 高、距台 2.2，俯视台面邀请函
-    this.camEnd=new THREE.Vector3(0,2.3,-this.LEN+5.6);
+    this.camRise=new THREE.Vector3(0,2.55,-this.LEN+8.0);
+    this.camEnd=new THREE.Vector3(0,1.9,-this.LEN+5.2);
+    // 位置样条（Catmull-Rom 经过 3 个控制点）
+    this._camSpline=new THREE.CatmullRomCurve3([
+      this.camStart.clone(),
+      this.camRise.clone(),
+      this.camEnd.clone()
+    ],false,'catmullrom',0.5);
+    // 视线样条：平视前方 → 上摇扫过走廊上部 → 收到台面信封
+    this._lookSpline=new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0,1.3,-this.LEN+4),
+      new THREE.Vector3(0,2.3,-this.LEN+3.5),   // 上摇经过的高点
+      new THREE.Vector3(0,1.06,-this.LEN+2.8)   // 最终锁定台面
+    ],false,'catmullrom',0.5);
   }
 
   _wood(){
@@ -254,90 +260,50 @@ class CorridorScene{
   }
 
   _envelope(){
+    // 证书形态：单块面板，正面直接绘制奖品内容（无盖/无火漆/无信纸）
     const g=new THREE.Group();
+    const W=0.78,H=0.54,D=0.035;
     const paper=new THREE.MeshStandardMaterial({color:0xf2e8cf,roughness:0.7,metalness:0.04});
-    const flapM=new THREE.MeshStandardMaterial({color:0xeadfc4,roughness:0.75,side:THREE.DoubleSide});
-    const waxM=new THREE.MeshStandardMaterial({color:0x8c1a1a,roughness:0.3,metalness:0.25});
-    const gold=new THREE.MeshStandardMaterial({color:0xd4af5e,roughness:0.22,metalness:0.9});
-    const W=0.72,H=0.5,D=0.02;
     const body=new THREE.Mesh(new THREE.BoxGeometry(W,H,D),paper);
     body.castShadow=true;body.receiveShadow=true;
     g.add(body);
-    const shape=new THREE.Shape();
-    shape.moveTo(-W/2,-H/2);shape.lineTo(W/2,-H/2);shape.lineTo(0,-H/2+H*0.58);shape.closePath();
-    const flap=new THREE.Mesh(new THREE.ExtrudeGeometry(shape,{depth:0.008,bevelEnabled:false}),flapM);
-    flap.position.z=D/2;flap.castShadow=true;
-    g.add(flap);
-    const wax=new THREE.Mesh(new THREE.CylinderGeometry(0.062,0.062,0.01,24),waxM);
-    wax.rotation.x=Math.PI/2;
-    wax.position.set(0,-H/2+H*0.53,D/2+0.012);
-    wax.castShadow=true;
-    g.add(wax);
-    // 金边框
-    [[0,H*0.42,W*0.9,0.008],[0,-H*0.42,W*0.9,0.008]].forEach(([ex,ey,w,h])=>{
-      const l=new THREE.Mesh(new THREE.BoxGeometry(w,h,0.004),gold);
-      l.position.set(ex,ey,D/2+0.003);g.add(l);
-    });
-    [[-W*0.45,0],[W*0.45,0]].forEach(([ex,ey])=>{
-      const l=new THREE.Mesh(new THREE.BoxGeometry(0.008,H*0.84,0.004),gold);
-      l.position.set(ex,ey,D/2+0.003);g.add(l);
-    });
-    // 铰链枢轴：原点在盖子直边（本地 y=-H/2，即封口贴合线）
-    // flap 几何顶点已在 y=-H/2 到 -H/2+0.58H，相对 pivot 需上移 H/2
-    const lid=new THREE.Group();
-    lid.position.set(0,-H/2,0);            // 枢轴移到直边
-    flap.position.set(0,H/2,0);            // flap 相对枢轴回原位
-    wax.position.set(0,H*0.53,0.012);      // wax 原位 y=-H/2+0.53H → 相对枢轴 +0.53H
-    wax.rotation.x=Math.PI/2;
-    lid.add(flap);lid.add(wax);
-    g.remove(flap);g.remove(wax);
-    g.add(lid);
-    g.userData.lid=lid;
+    // 正面贴图：证书版面（金框+双线+文字），运行时 setPrize 重绘
+    this.certCanvas=document.createElement('canvas');
+    this.certCanvas.width=512;this.certCanvas.height=360;
+    this._drawCert();
+    this.certTex=new THREE.CanvasTexture(this.certCanvas);
+    this.certTex.colorSpace=THREE.SRGBColorSpace;this.certTex.anisotropy=8;
+    const frontMat=new THREE.MeshStandardMaterial({map:this.certTex,roughness:0.72,metalness:0.04});
+    body.material=frontMat;
     return g;
+  }
+  _drawCert(){
+    const x=this.certCanvas.getContext('2d');
+    const W=512,H=360;
+    const g=x.createLinearGradient(0,0,W,H);
+    g.addColorStop(0,'#fdfaf2');g.addColorStop(1,'#f0e7d0');
+    x.fillStyle=g;x.fillRect(0,0,W,H);
+    x.strokeStyle='#b08d48';x.lineWidth=5;x.strokeRect(22,22,W-44,H-44);
+    x.strokeStyle='rgba(176,141,72,0.45)';x.lineWidth=2;x.strokeRect(36,36,W-72,H-72);
+    x.textAlign='center';
+    x.fillStyle='#5a4628';
+    x.font='600 44px "Noto Sans SC",serif';
+    x.fillText('恭 喜 获 得',W/2,120);
+    x.font='700 66px "Noto Sans SC",serif';
+    x.fillStyle='#8c1a1a';
+    x.fillText(this.prizeName||'',W/2,215);
+    x.font='46px serif';
+    x.fillText(this.prizeEmoji||'',W/2,280);
+    x.font='24px "Noto Sans SC",serif';
+    x.fillStyle='#9c7a4a';
+    x.fillText('— 新 年 大 吉 —',W/2,325);
+    if(this.certTex) this.certTex.needsUpdate=true;
   }
 
-  _paper(){
-    const g=new THREE.Group();
-    this.paperCanvas=document.createElement('canvas');
-    this.paperCanvas.width=512;this.paperCanvas.height=700;
-    this._drawPaper();
-    this.paperTex=new THREE.CanvasTexture(this.paperCanvas);
-    this.paperTex.colorSpace=THREE.SRGBColorSpace;this.paperTex.anisotropy=8;
-    const mesh=new THREE.Mesh(
-      new THREE.PlaneGeometry(0.82,1.12),
-      new THREE.MeshStandardMaterial({map:this.paperTex,roughness:0.94,
-        emissive:0x554433,emissiveIntensity:0.42,side:THREE.DoubleSide})
-    );
-    mesh.castShadow=true;
-    g.add(mesh);
-    g.userData.mesh=mesh;
-    return g;
-  }
-  _drawPaper(){
-    const x=this.paperCanvas.getContext('2d');
-    const W=512,H=700;
-    const g=x.createLinearGradient(0,0,W,H);
-    g.addColorStop(0,'#fdfaf2');g.addColorStop(1,'#f3ecd9');
-    x.fillStyle=g;x.fillRect(0,0,W,H);
-    x.strokeStyle='#b08d48';x.lineWidth=5;x.strokeRect(28,28,W-56,H-56);
-    x.strokeStyle='rgba(176,141,72,0.45)';x.lineWidth=2;x.strokeRect(42,42,W-84,H-84);
-    x.textAlign='center';x.fillStyle='#5a4628';
-    x.font='600 42px "Noto Sans SC",serif';
-    x.fillText('恭 喜 获 得',W/2,190);
-    x.font='700 72px "Noto Sans SC",serif';
-    x.fillStyle='#8c1a1a';
-    x.fillText(this.prizeName||'',W/2,330);
-    x.font='56px serif';
-    x.fillText(this.prizeEmoji||'',W/2,460);
-    x.font='26px "Noto Sans SC",serif';
-    x.fillStyle='#9c7a4a';
-    x.fillText('— 新 年 大 吉 —',W/2,600);
-    if(this.paperTex) this.paperTex.needsUpdate=true;
-  }
   setPrize(name,emoji){
     this.prizeName=name;this.prizeEmoji=emoji;
-    this._drawPaper();
-    this.paperTex.needsUpdate=true;
+    this._drawCert();
+    this.certTex.needsUpdate=true;
   }
 
   /* ---- 对外控制 ---- */
@@ -346,27 +312,15 @@ class CorridorScene{
     this.walkT=0;this.walking=false;this.walkDone=false;
     this.spotT=0;this.spotDone=false;
     this.focusT=0;this.focusing=false;
-    this.tearT=0;this.tearing=false;this.paperT=0;
+    this.tearT=0;this.tearing=false;
     this.camera.position.copy(this.camStart);
     this.camera.lookAt(0,1.3,-8);
     this.env.position.copy(this.envHomePos);
     this.env.rotation.copy(this.envHomeRot);
-    this.env.userData.lid.rotation.set(0,0,0);
-    this.env.userData.lid.position.set(0,0,0);
     this.env.scale.setScalar(1);
-    // 恢复上一轮拆开时被渐隐的盖/火漆材质
-    this.env.userData.lid.traverse(o=>{
-      if(o.material){
-        o.material.opacity=1;
-        o.material.transparent=false;
-        o.material.needsUpdate=true;
-      }
-    });
-    this.paper.visible=false;
-    this.paper.position.set(0,1.14,-this.LEN+2.8);
-    this.paper.rotation.set(-Math.PI/2,0,0);
     this.orbited=false;
     this._tearDoneFired=false;
+    this._snapped=false;
     // 射灯状态完整重置（position/angle/target），防第二轮光柱闪跳
     this.spot.intensity=0;
     this.spotDone=false;
@@ -416,52 +370,42 @@ class CorridorScene{
       L.lamp.material.emissiveIntensity=1.8*L.dim*f;
     }
 
-    /* 走廊穿行：匀加速→匀速→匀减速；相机三段轨迹 */
+    /* 走廊穿行：样条轨迹（位置连续 C1）+ 视线样条（无跳变） */
     if(this.walking&&!this.walkDone){
-      this.walkT=Math.min(this.walkT+dt/4.2,1);
+      this.walkT=Math.min(this.walkT+dt/4.6,1);
       const p=this._trapezoidPos(this.walkT);
-      const mid=0.62;   // 上摇转折点（快抵达时）
-      if(p<mid){
-        // 第一段：贴地平视前进（正常走廊视角）
-        const u=p/mid;
-        const pos=new THREE.Vector3().lerpVectors(this.camStart,this.camRise,u);
-        // 高度用 easeIn 让"上摇"感觉在加速后段才明显
-        pos.y=this.camStart.y+(this.camRise.y-this.camStart.y)*u*u;
-        this.camera.position.copy(pos);
-        // 视线从平视前方渐抬（上摇）
-        const lookY=1.3+u*1.6;
-        this.camera.lookAt(0,lookY,-this.LEN+4);
-      }else{
-        // 第二段：一边前进一边低头，滑向终点俯视台面
-        const u=(p-mid)/(1-mid);
-        const pos=new THREE.Vector3().lerpVectors(this.camRise,this.camEnd,u);
-        this.camera.position.copy(pos);
-        // 视线渐渐收到台面邀请函上
-        const look=new THREE.Vector3(0,1.3+0.7*(1-u),-this.LEN+4).lerp(
-          new THREE.Vector3(0,1.08,-this.LEN+2.8),u);
-        this.camera.lookAt(look);
-      }
+      // 位置样条：入口→中段高点→终点的 Catmull-Rom（自动平滑，无折角）
+      const pos=this._camSpline.getPoint(p);
+      // 视线样条：前方远处 → 台座上方 → 台面信封（同一 splines 家族，速率一致）
+      const look=this._lookSpline.getPoint(p);
+      // 轻微手持感（极小幅度晃动，随行进速度衰减）
+      const sway=Math.sin(t*2.1)*0.012*(1-p*0.5);
+      this.camera.position.set(pos.x,pos.y+sway,pos.z);
+      this.camera.lookAt(look.x,look.y+sway*0.6,look.z);
       if(this.walkT>=1){
         this.walkDone=true;
         if(this.onWalkDone){ const cb=this.onWalkDone; this.onWalkDone=null; cb(); }
       }
     }
 
-    /* 射灯扫入：与相机减速段同步启动，相机到位瞬间灯光正好全亮 */
-    if(this.walking&&this.walkT>0.62&&this.spotT===0){ this.spotT=0.0001; }
+    /* 射灯扫入：与相机减速段同步；光强曲线与 snap 音效严格对齐 */
+    if(this.walking&&this.walkT>0.62&&this.spotT===0){
+      this.spotT=0.0001;
+      if(this.onSpotStart) this.onSpotStart();     // 通知 rain.js 播电流嗡鸣起音
+    }
     if(this.spotT>0&&!this.spotDone){
-      this.spotT=Math.min(this.spotT+dt/1.6,1);   // 时长与相机减速段匹配
+      this.spotT=Math.min(this.spotT+dt/1.6,1);
       const e=1-Math.pow(1-this.spotT,3);
       this.spot.intensity=130*e;
-      // 终点：正前方偏上，光线垂直打在信封表面
-      const tx=0, ty=3.3, tz=-this.LEN+2.8;   // 终点：正上台面正上方
+      const tx=0, ty=3.3, tz=-this.LEN+2.8;
       const sx=0, sy=3.2, sz=-this.LEN+1.2;
-      this.spot.position.set(
-        sx+(tx-sx)*e,
-        sy+(ty-sy)*e,
-        sz+(tz-sz)*e
-      );
+      this.spot.position.set(sx+(tx-sx)*e,sy+(ty-sy)*e,sz+(tz-sz)*e);
       this.spotTarget.position.set(0,1.06,-this.LEN+2.8);
+      // 光强达到 92% 的那一帧触发 snap（声画同帧）
+      if(!this._snapped&&e>0.92){
+        this._snapped=true;
+        if(this.onSpotFull) this.onSpotFull();     // rain.js 里播 snap
+      }
       if(this.spotT>=1){
         this.spotDone=true;
         this.spot.position.set(tx,ty,tz);
@@ -469,88 +413,9 @@ class CorridorScene{
       }
     }
 
-    /* 点击邀请函 → 轻微浮起放大（俯视构图不变，光随动） */
-    if(this.focusing){
-      this.focusT=Math.min(this.focusT+dt/0.5,1);
-      const e=1-Math.pow(1-this.focusT,3);
-      const target=new THREE.Vector3(0,1.22,-this.LEN+2.8);
-      this.env.position.lerpVectors(this.envHomePos,target,e);
-      this.env.scale.setScalar(1+e*0.35);
-      this.spotTarget.position.copy(this.env.position);
-    }
 
-    /* 拆开：平躺信封盖向后翻开渐隐 + 信纸升起转 45° 面向相机；完成态保持可读 */
-    if(this.tearing){
-      this.tearT=Math.min(this.tearT+dt/3.4,1);
-      // 幕一：盖向后翻开（绕后边缘，平躺坐标系下绕本地 X）
-      const lidPhase=Math.min(this.tearT/0.3,1);
-      const le=1-Math.pow(1-lidPhase,3);
-      const lid=this.env.userData.lid;
-      // 绕铰链（直边）向上掀开约 150°，掀开方向=朝走廊深处立起
-      lid.rotation.x=le*2.6;
-      lid.position.z=le*0.02;
-      lid.traverse(o=>{
-        if(o.material){ o.material.transparent=true; o.material.opacity=1-Math.min(le*1.5,1); }
-      });
-      // 幕二：信纸从信封上方升起，转到面向相机的展示角（贴近台座正上方）
-      if(this.tearT>0.2){
-        const pe=Math.min((this.tearT-0.2)/0.5,1);
-        const ee=1-Math.pow(1-pe,3);
-        this.paper.visible=true;
-        // 展示位：台座正上方 0.45，向相机偏 0.35
-        this.paper.position.set(
-          this.env.position.x,
-          this.env.position.y+0.15+ee*0.45,
-          this.env.position.z+0.10+ee*0.35
-        );
-        // 姿态：从平躺立起 35° 朝相机（YXZ 欧拉，yaw 固定小角度）
-        this.paper.rotation.order='YXZ';
-        const yaw=Math.PI/8;
-        // 负向 = 向相机方向翘起（纸面朝上偏相机），俯视机位正对文字
-        this.paper.rotation.set(-0.95*ee, yaw, 0);
-        this.paperT=ee;
-      }
-      // 幕三：相机绕转配合 45°，随后归位俯视
-      if(this.tearT>0.25&&this.tearT<0.85){
-        const ce=Math.min((this.tearT-0.25)/0.4,1);
-        const cse=Math.sin(ce*Math.PI);
-        const ang=cse*0.66;
-        const pp=this.paper.visible?this.paper.position:this.env.position;
-        const focusP=new THREE.Vector3(pp.x,pp.y,pp.z);
-        const dx=this.camEnd.z-focusP.z;
-        this.camera.position.set(
-          focusP.x+Math.sin(ang)*dx,
-          this.camEnd.y+cse*0.1,
-          focusP.z+Math.cos(ang)*dx
-        );
-        this.camera.lookAt(focusP);
-        this.orbited=true;
-      }else if(this.tearT>=0.85){
-        // 归位：平滑回到俯视机位
-        this.camera.position.lerp(this.camEnd,0.12);
-        const lookP=this.orbited
-          ?new THREE.Vector3(this.env.position.x,this.env.position.y+0.3,this.env.position.z)
-          :new THREE.Vector3(0,1.1,-this.LEN+2.8);
-        this.camera.lookAt(lookP);
-        if(this.camera.position.distanceTo(this.camEnd)<0.05) this.orbited=false;
-      }
-      // 幕四（tearT>=0.72 完成态）：保持展示，光锁定信纸中心
-      if(this.tearT>=0.72){
-        // 光落回台面（信纸借上方溢光，避免直射白纸过曝）
-        this.spotTarget.position.set(0,1.06,-this.LEN+2.8);
-        this.spot.angle=Math.PI/6.5;
-        this.spot.intensity=Math.min(this.spot.intensity,34);
-        this.spot.penumbra=0.9;
-        if(this.onTearDone&&!this._tearDoneFired){ this._tearDoneFired=true; this.onTearDone(); }
-      }
-      // 升起过程中光也随之过渡
-      else if(this.paper.visible){
-        const pp=this.paper.position;
-        this.spotTarget.position.lerp(new THREE.Vector3(pp.x,pp.y,pp.z),0.06);
-      }else{
-        this.spotTarget.position.copy(this.env.position);
-      }
-    }
+    /* 证书完成态：光稳定在台面（无拆除动作） */
+    if(this.tearing){ this.spotTarget.position.set(0,1.06,-this.LEN+2.8); }
 
     this.renderer.render(this.scene,this.camera);
   }
