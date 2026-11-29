@@ -24,8 +24,10 @@ const STATES={
   focus:{
     enter(m,payload){
       $('rainHint').textContent='再点一下拆开';
+      // 超时也必须走 tear()（定奖）—— 直接跳 video 会让 prize 为 null，
+      // 证书上出现 undefined，且切换后门失效
       m._tearTimer=setTimeout(()=>{
-        if(m.phase==='focus') m.machine.transition('video');
+        if(m.phase==='focus') m.tear();
       },3500);
     }
   },
@@ -39,30 +41,39 @@ const STATES={
       $('rainHint').textContent='';
       $('rainVideoStage').style.display='block';
       const v=$('rainVideo');
-      v.currentTime=0; v.volume=1; v.style.opacity='0';
-      v.style.transition='opacity .35s';
-      // 舞台层始终不透明（可见性不依赖 CSS 过渡 —— 后台标签过渡会被暂停）
+      v.currentTime=0; v.volume=1;
+      // 视频元素立即完全可见（不做淡入 —— 淡入期间会露出下层，形成「闪现/闪黑」）
+      v.style.transition='none';
+      v.style.opacity='1';
+      // 舞台层不透明、不透明色，直接盖住红包雨（无中间态）
       $('rainVideoStage').style.opacity='1';
       $('rainVideoStage').style.zIndex='54';
-      void v.offsetWidth;                       // 强制 reflow，让 video 元素淡入生效
       // 视频原声正常播放；ambient 压低到 12% 只做铺底，不再盖住原声
       SFX.startAmbient();
       SFX.setAmbientSpeed(0.4);
       SFX.setAmbientGain(0.12);
       v.onended=()=>m.machine.transition('walk');
-      // 已在 tear 的用户手势内解锁；此处若仍失败则退回静音播放（总有画面）
-      v.play().then(()=>{
-        v.style.opacity='1';
-      }).catch(()=>{
-        try{ v.muted=true; v.play().then(()=>{ v.style.opacity='1'; }).catch(()=>{
-          m.machine.transition('walk');
-        }); }catch(e){ m.machine.transition('walk'); }
+      // 已在 tear 的用户手势内解锁（muted=false 已建立有声播放权限）。
+      // 此处若仍失败则重试一次；绝不改成 muted=true —— 那会让视频彻底无声。
+      v.muted=false;
+      v.volume=1;
+      const showIt=()=>{ v.style.opacity='1'; };
+      v.play().then(showIt).catch(()=>{
+        setTimeout(()=>{
+          v.muted=false; v.volume=1;
+          v.play().then(showIt).catch(()=>{ m.machine.transition('walk'); });
+        },120);
       });
       // 到台前 0.5s 音量渐出
-      v.addEventListener('timeupdate',()=>{
+      // 监听器必须去重：每次进入 video 都 addEventListener 会随轮次累积，
+      // 旧闭包仍在改 volume → 音量错乱
+      if(m._videoTimeHandler) v.removeEventListener('timeupdate',m._videoTimeHandler);
+      m._videoTimeHandler=()=>{
         const remain=v.duration-v.currentTime;
         if(remain<0.5&&remain>0){ try{ v.volume=Math.max(0,remain/0.5); }catch(e){} }
-      });
+        else if(remain<=0){ try{ v.volume=1; }catch(e){} }
+      };
+      v.addEventListener('timeupdate',m._videoTimeHandler);
     }
   },
   walk:{
@@ -71,15 +82,17 @@ const STATES={
       //   1) 视频层立刻接管（其自身已淡入，铺满黑底）
       //   2) 走廊层淡入 0.35s（黑底上有渐显的走廊，不是硬切）
       //   3) 走廊不透明后再撤视频层；红包 3D 层直到走廊完全就位才隐藏
-      // 交接结构（不依赖 CSS 过渡是否运行）：
-      //   走廊层立即不透明显示（永远可见）
-      //   视频层 z-index 抬到走廊之上并淡出 → 淡出的过程自然露出走廊
-      //   视频层完全撤下后，红包 3D 层才隐藏
+      // 交接结构（彻底不依赖 CSS 过渡 —— 后台标签会暂停 transition，过渡停在中间态=黑帧）：
+      //   1) 走廊层立即完全不透明、置于顶层
+      //   2) 视频层在走廊之下（z 52）→ 走廊盖住视频，不存在中间态
+      //   3) 下一帧直接撤掉视频层与红包层
       $('rainLetterStage').style.opacity='1';
-      $('rainLetterStage').style.zIndex='53';
+      $('rainLetterStage').style.zIndex='56';
       $('rainLetterStage').style.display='block';
-      $('rainVideoStage').style.zIndex='54';
-      $('rainVideoStage').style.transition='opacity .35s';
+      // 离开 video 必须暂停：否则视频原声会在走廊阶段继续播（声音打架）
+      const vv=$('rainVideo');
+      vv.pause(); vv.onended=null;
+      $('rainVideoStage').style.zIndex='52';
       $('rainVideoStage').style.opacity='1';
       m.letter.setPrize(m.prize.name,m.prize.emoji,m.prize.tier);
       m.letter.show();
@@ -88,14 +101,10 @@ const STATES={
       m.letter.onSpeed=sp=>SFX.setAmbientSpeed(sp/2.2);
       m.letter.onSpotStart=()=>SFX.buzz();
       m.letter.onSpotFull=()=>SFX.snap();
-      // 强制 reflow 后再淡出视频层，让过渡真正开始
-      void $('rainVideoStage').offsetWidth;
-      $('rainVideoStage').style.opacity='0';
+      // 直接撤层，不用 opacity 过渡（避免停在半透明中间态）
       setTimeout(()=>{
         $('rainVideoStage').style.display='none';
-        $('rainVideoStage').style.opacity='1';
-        $('rainVideoStage').style.zIndex='52';
-        $('rainGL').style.display='none';    // 走廊就位后才隐藏红包层
+        $('rainGL').style.display='none';    // 走廊已完全接管后才隐藏红包层
         m.rain.stop();
         setTimeout(()=>{
           m.letter.startWalk();

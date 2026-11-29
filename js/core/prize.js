@@ -11,7 +11,11 @@ const Prize={
     const all=Config.prizes;
     const pool=all.filter(p=>!(p.isPenalty&&(banPenalty||switched)));
     const src=pool.length?pool:all.filter(p=>!p.isPenalty);
-    if(!src.length) return {...all[0],tier:'normal'};
+    if(!src.length){
+      // 兜底必须是「非惩罚」语义：回退到 all[0] 可能正是惩罚项，
+      // 会违背「切换后必出非惩罚」的承诺
+      return {name:'谢谢参与',emoji:'😐',weight:1,isPenalty:false,tier:'normal'};
+    }
     let r=Math.random()*src.reduce((s,p)=>s+p.weight,0);
     for(const p of src){
       r-=p.weight;

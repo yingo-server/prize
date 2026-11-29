@@ -75,6 +75,9 @@ const App={
   /** walk 完成回调（corridor 调用） */
   _waitWalkDone(){ Actions.waitWalkDone(this); },
 
+  /** 撕开（动作层入口，供状态机超时调用） */
+  tear(){ return Actions.tear(this); },
+
   /** 证书阶段点击重开 */
   restart(){ Actions.restart(this); }
 };

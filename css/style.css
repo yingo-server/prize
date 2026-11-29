@@ -111,12 +111,14 @@ body{
 }
 
 /* ---------- 视频过渡 ---------- */
-#rainVideoStage{position:fixed;inset:0;z-index:52;display:none;background:#000}
-#rainVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}
+/* 舞台层必须透明：黑底会在视频/走廊淡入期间盖住下层 → 视觉上的黑屏闪现 */
+#rainVideoStage{position:fixed;inset:0;z-index:52;display:none;background:transparent;transition:none}
+#rainVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:1;transition:none}
 
 /* ---------- 3D 邀请函场景 ---------- */
-#rainLetterStage{position:fixed;inset:0;z-index:53;display:none;background:#000;cursor:pointer}
-#letterGL{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+/* 走廊层同理：transition:none 保证不会停在半透明中间态（后台标签过渡会暂停） */
+#rainLetterStage{position:fixed;inset:0;z-index:53;display:none;background:transparent;cursor:pointer;transition:none}
+#letterGL{position:absolute;inset:0;width:100%;height:100%;touch-action:none;opacity:1;transition:none}
 .letter-hint{
   position:absolute;bottom:60px;left:0;right:0;z-index:2;
   text-align:center;color:rgba(255,240,210,.75);font-size:14px;pointer-events:none;

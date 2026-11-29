@@ -11,8 +11,15 @@ const DEFAULT_PRIZES=[
 const Config={
   prizes:DEFAULT_PRIZES.map(p=>({...p})),
   ready:false,
-  /** XHR 加载（minis:// 下 fetch 不可用），失败保持默认。返回 Promise 供时序等待 */
+  _promise:null,
+  /** XHR 加载（minis:// 下 fetch 不可用），失败保持默认。返回 Promise 供时序等待
+      Promise 会被缓存复用：多次 load() 返回同一个 Promise，await 即真正等待加载完成 */
   load(){
+    if(this._promise) return this._promise;
+    this._promise=this._load();
+    return this._promise;
+  },
+  _load(){
     return new Promise(resolve=>{
       try{
         const xhr=new XMLHttpRequest();
@@ -32,7 +39,8 @@ const Config={
             resolve(this.prizes);
           }catch(e){ this.ready=true; resolve(this.prizes); }
         };
-        xhr.onerror=()=>{ this.ready=true; resolve(this.prizes); };
+        xhr.timeout=5000;   // 弱网下不能永久 pending（否则 tear 流程卡死）
+        xhr.ontimeout=xhr.onabort=xhr.onerror=()=>{ this.ready=true; resolve(this.prizes); };
         xhr.send();
       }catch(e){ this.ready=true; resolve(this.prizes); }
     });

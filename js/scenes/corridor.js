@@ -50,7 +50,7 @@ class CorridorScene{
     /* ----- 地板 ----- */
     this.floor=new THREE.Mesh(
       new THREE.PlaneGeometry(this.W,this.LEN),
-      new THREE.MeshStandardMaterial({map:floorTex,roughness:0.55,metalness:0.12})
+      new THREE.MeshStandardMaterial({map:floorTex,color:0xffffff,roughness:0.55,metalness:0.05})
     );
     this.floor.rotation.x=-Math.PI/2;
     this.floor.position.set(0,0,-this.LEN/2+2);
@@ -60,14 +60,14 @@ class CorridorScene{
     /* ----- 天花板 ----- */
     this.ceil=new THREE.Mesh(
       new THREE.PlaneGeometry(this.W,this.LEN),
-      new THREE.MeshStandardMaterial({map:ceilTex,roughness:0.9,color:0x8a8078})
+      new THREE.MeshStandardMaterial({map:ceilTex,roughness:0.9,color:0xffffff})
     );
     this.ceil.rotation.x=Math.PI/2;
     this.ceil.position.set(0,this.H,-this.LEN/2+2);
     this.scene.add(this.ceil);
 
     /* ----- 左右墙（墙纸） ----- */
-    const wallMat=new THREE.MeshStandardMaterial({map:wallTex,roughness:0.92,metalness:0,color:0xbfb2a4});
+    const wallMat=new THREE.MeshStandardMaterial({map:wallTex,roughness:0.92,metalness:0,color:0xffffff});
     const left=new THREE.Mesh(new THREE.PlaneGeometry(this.LEN,this.H),wallMat);
     left.rotation.y=Math.PI/2;
     left.position.set(-this.W/2,this.H/2,-this.LEN/2+2);
@@ -98,6 +98,10 @@ class CorridorScene{
     });
 
     /* ----- 壁灯：左右对称成对排列，壁灯样式（托架+灯罩），靠近邀请函的更暗 ----- */
+    /* 壁灯：外观 14 对（灯具本体不发光，靠 emissive 表现「亮/灭」）
+       【光池方案】光源不再一盏一盏实点（28 盏 PointLight 超移动端 GPU 预算），
+       改为 4 盏「滑动主灯」跟随相机，只照亮相机附近的一段走廊。
+       灯的「点亮节奏」由灯具的 emissiveIntensity 表现（零光源开销）。 */
     this.lamps=[];
     const shadeGeo=new THREE.CylinderGeometry(0.075,0.115,0.14,16,1,true);  // 灯罩（开口朝下）
     const shadeMat=new THREE.MeshStandardMaterial({
@@ -105,11 +109,11 @@ class CorridorScene{
       side:THREE.DoubleSide
     });
     const armGeo=new THREE.BoxGeometry(0.02,0.02,0.16);   // 弯臂
-    const armMat=new THREE.MeshStandardMaterial({color:0x6a4a22,roughness:0.3,metalness:0.8});
+    const armMat=new THREE.MeshStandardMaterial({color:0x8a6230,roughness:0.3,metalness:0.6});
     const baseGeo=new THREE.CylinderGeometry(0.045,0.055,0.03,12);
+    this.lampZ=[];                     // 每盏灯的 z（用于点亮判定）
     for(let i=0;i<14;i++){         // 14 对，覆盖走廊 25%→92%（黑区尽头开始）
       const z=-(0.25+i*(0.67/13))*this.LEN;
-      // 全部 100% 亮度（点亮节奏本身构成节奏感）
       const dim=1;
       const pair=[-1,1];
       for(const side of pair){
@@ -129,13 +133,27 @@ class CorridorScene{
         shade.material.emissiveIntensity=1.35*dim;
         shade.position.set(x-side*0.16,y-0.02,z);
         this.scene.add(shade);
-        // 光源（罩下方）
-        const pt=new THREE.PointLight(0xffb060,2.6*dim,8,1.7);
-        pt.position.set(x-side*0.2,y-0.16,z);
-        this.scene.add(pt);
-        this.lamps.push({lamp:shade,pt,flicker:Math.random()*10,dim});
+        // 只有灯具本体，无独立光源（光源由滑动主灯承担）
+        this.lamps.push({lamp:shade,pt:null,flicker:Math.random()*10,dim,z});
+        this.lampZ.push(z);
       }
     }
+
+    /* ----- 滑动主灯（光池）：4 盏，跟随相机，只照亮近处走廊 ----- */
+    this.pool=[];
+    for(let i=0;i<4;i++){
+      const pt=new THREE.PointLight(0xffb060,0,14,1.35);
+      pt.position.set(0,2.0,0);
+      this.scene.add(pt);
+      this.pool.push(pt);
+    }
+    /* 走廊主光：一盏跟随相机的平行光（无衰减，照亮前方地面与墙壁，
+       避免物理单位下 PointLight 衰减过快导致全黑） */
+    this.keyLight=new THREE.DirectionalLight(0xffc890,0.85);
+    this.keyLight.position.set(0,4,0);
+    this.keyLight.target.position.set(0,0,0);
+    this.scene.add(this.keyLight);
+    this.scene.add(this.keyLight.target);
 
     /* ----- 尽头台座（木质基座+大理石台面） ----- */
     const pedMat=new THREE.MeshStandardMaterial({color:0x3a2818,roughness:0.65});
@@ -209,10 +227,11 @@ class CorridorScene{
   _wood(){
     const c=document.createElement('canvas');c.width=512;c.height=512;
     const x=c.getContext('2d');
-    x.fillStyle='#4a2f18';x.fillRect(0,0,512,512);
+    // 反照率必须够高：物理光照下 #4a2f18(亮度~0.11) × 低光 = 纯黑
+    x.fillStyle='#8a5a30';x.fillRect(0,0,512,512);
     for(let i=0;i<8;i++){        // 横向板条（沿走廊方向）
       const py=i*64,shade=0.88+((i*53)%9)/50;
-      x.fillStyle=`rgb(${74*shade|0},${47*shade|0},${24*shade|0})`;
+      x.fillStyle=`rgb(${138*shade|0},${90*shade|0},${48*shade|0})`;
       x.fillRect(0,py,512,62);
       x.fillStyle='rgba(0,0,0,0.5)';x.fillRect(0,py+62,512,2);
       x.strokeStyle='rgba(140,95,48,0.25)';
@@ -231,9 +250,9 @@ class CorridorScene{
   _wallpaper(){
     const c=document.createElement('canvas');c.width=256;c.height=256;
     const x=c.getContext('2d');
-    x.fillStyle='#5a4436';x.fillRect(0,0,256,256);
+    x.fillStyle='#9c8168';x.fillRect(0,0,256,256);
     // 暗纹大马士革风菱形花纹
-    x.strokeStyle='rgba(120,95,70,0.35)';x.lineWidth=1.5;
+    x.strokeStyle='rgba(160,130,95,0.4)';x.lineWidth=1.5;
     for(let gy=0;gy<4;gy++)for(let gx=0;gx<4;gx++){
       const cx=gx*64+32,cy=gy*64+32;
       x.beginPath();
@@ -251,8 +270,8 @@ class CorridorScene{
   _ceiling(){
     const c=document.createElement('canvas');c.width=128;c.height=128;
     const x=c.getContext('2d');
-    x.fillStyle='#4a4238';x.fillRect(0,0,128,128);
-    x.strokeStyle='rgba(0,0,0,0.3)';
+    x.fillStyle='#8a8076';x.fillRect(0,0,128,128);
+    x.strokeStyle='rgba(0,0,0,0.25)';
     for(let i=0;i<4;i++){x.strokeRect(i*32+1,1,30,126);}
     const t=new THREE.CanvasTexture(c);
     t.colorSpace=THREE.SRGBColorSpace;
@@ -429,17 +448,35 @@ class CorridorScene{
     const head=Math.min(camD+ahead,1.0);
     let anyLit=0;
     for(const L of this.lamps){
-      const lampDepth=Math.min(Math.max(-L.pt.position.z/this.LEN,0),1);
+      const lampDepth=Math.min(Math.max(-L.z/this.LEN,0),1);
       // 渐亮带：灯头经过后 0.07 深度内无极渐亮
       const d=head-lampDepth;
       const lit=Math.min(Math.max(d/0.07,0),1);
       anyLit=Math.max(anyLit,lit);
       const f=0.88+0.12*Math.sin(t*7+L.flicker)+0.05*Math.sin(t*23+L.flicker*2);
-      L.pt.intensity=2.6*L.dim*f*lit;
+      // 光池方案：灯具本体用 emissive 表现亮/灭（零光源开销）
       L.lamp.material.emissiveIntensity=1.35*L.dim*f*lit;
     }
     // 环境光跟随已点亮范围
     this.ambLight.intensity=0.05+0.4*anyLit;
+
+    /* 光池：4 盏滑动主灯跟随相机，只照亮近处（替代 28 盏独立 PointLight）
+       布置：相机前方 4/10/16/22 单位处各一盏，交替左右，靠墙照射 */
+    if(this.pool){
+      const camZ=this.camera.position.z;
+      for(let i=0;i<this.pool.length;i++){
+        const p=this.pool[i];
+        const z=camZ-4-i*6;
+        p.position.set((i%2===0?-1:1)*(this.W/2-0.28),2.02,z);
+        p.intensity=11;                       // 物理单位（坎德拉）下的合适强度
+      }
+      // 主光跟随相机，始终照亮前方
+      if(this.keyLight){
+        this.keyLight.position.set(0,3.6,camZ+1);
+        this.keyLight.target.position.set(0,0.6,camZ-9);
+        this.keyLight.target.updateMatrixWorld();
+      }
+    }
 
     /* 走廊穿行：样条轨迹（位置连续 C1）+ 视线样条（无跳变） */
     if(this.walking&&!this.walkDone){
