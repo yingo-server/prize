@@ -59,17 +59,8 @@ const App={
     $('soundToggle').addEventListener('change',()=>{
       SFX.click();
       SFX.setMuted(!$('soundToggle').checked);
-      if(SFX.muted()){
-        SFX.stopAmbient();
-      }else if(this.phase==='video'||this.phase==='walk'){
-        // 重新打开声音必须恢复 ambient，否则铺乐永远消失（氛围断裂）
-        // video 阶段原声独占，不起 ambient（否则会盖住视频原声）
-        if(this.phase!=='video'){
-          SFX.startAmbient();
-          SFX.setAmbientSpeed(0.6);
-          SFX.setAmbientGain(0.6);
-        }
-      }
+      if(SFX.muted()) SFX.stopAmbient();
+      else this.syncAmbient();
     });
     // resize 合并到一帧执行（连续 resize 事件会重建多次）
     let resizeRaf=0;
@@ -79,9 +70,11 @@ const App={
     };
     addEventListener('resize',this._onResize,{passive:true});
     // 转屏打断聚焦态：回到 rain，保留 switchCount（不吞后门）
-    this.rain.onFocusInterrupted=()=>{
+    this.rain.onFocusInterrupted=(switches)=>{
       clearTimeout(this._tearTimer);
       clearInterval(this._countTimer);
+      // 回填切换计数：转屏重建会丢弃场景状态，但用户的切换承诺要保留
+      if(switches) this.rain.switchCount=switches;
       if(this.phase==='focus') this.machine.transition('rain');
     };
     // 首次用户手势：恢复 AudioContext + 预解锁视频播放权限
@@ -122,15 +115,7 @@ const App={
         const v=$('rainVideo');
         if(v.paused) this.machine.transition('walk');
       }
-      // 恢复 ambient（按当前阶段的 duck 值）
-      if(this.phase==='video'||this.phase==='walk'){
-        // video 阶段原声独占，不起 ambient（否则会盖住视频原声）
-        if(this.phase!=='video'){
-          SFX.startAmbient();
-          SFX.setAmbientSpeed(0.6);
-          SFX.setAmbientGain(0.6);
-        }
-      }
+      this.syncAmbient();
     });
   },
 
@@ -140,6 +125,23 @@ const App={
   /** 撕开（动作层入口，供状态机超时调用）
       opts.auto=true 表示「用户没主动确认就被自动撕开」→ 排除惩罚项 */
   tear(opts){ return Actions.tear(this,opts||{}); },
+
+  /** 统一 ambient 策略（单点真相）
+      规则：video 阶段原声独占 → 不起 ambient（铺乐会盖住本就很轻的原声）；
+            walk 阶段恢复铺乐；其余阶段无铺乐。
+      静音开关与切后台回前台都走这里，避免各处策略不一致。 */
+  syncAmbient(){
+    if(SFX.muted()){ SFX.stopAmbient(); return; }
+    if(this.phase==='walk'){
+      SFX.startAmbient();
+      SFX.setAmbientSpeed(0.6);
+      SFX.setAmbientGain(0.6);
+    }else if(this.phase==='video'){
+      SFX.stopAmbient();
+    }else{
+      SFX.stopAmbient();
+    }
+  },
 
   /** 统一倒计时管理（动作层入口，供状态机调用）
       注意签名：Actions.armTearTimer(ms, host) —— ms 在前，避免与 host 混淆 */

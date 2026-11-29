@@ -17,7 +17,9 @@ class CorridorScene{
 
     this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color(0x050403);
-    this.scene.fog=new THREE.FogExp2(0x030201,0.028);   // 长走廊：低密度，远处自然隐入黑暗
+    // 雾密度 0.018：0.028 时 60 单位外透过率仅 6%（彻底吞掉），
+    // 0.018 时约 19%，远处仍有逐段变暗的层次
+    this.scene.fog=new THREE.FogExp2(0x030201,0.018);
 
     this.camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,0.05,80);
 
@@ -221,8 +223,6 @@ class CorridorScene{
       this.camEnd.clone()
     ],false,'catmullrom',0.5);
   }
-
-  _wood(){  }
 
   _wood(){
     const c=document.createElement('canvas');c.width=512;c.height=512;
@@ -444,36 +444,50 @@ class CorridorScene{
     /* 灯头 = 相机曲线深度 + 超前偏移（超前量随 walkT 收窄）
        灯亮速度恒等于相机速度（曲线）+恒定空间超前 → 相对移动永远线性、无瞬移 */
     const camD=Math.min(Math.max(camDepth,0),1);
-    const ahead=0.35-0.27*Math.min(this.walkT/0.85,1);   // 0.35 → 0.08
+    // 超前量收窄：0.35 → 0.22。原来的 0.35 让前方 42 单位全灭，
+    // 而滑动主灯只照 14 单位 → 中间出现「无光真空带」（用户看到全黑）
+    const ahead=0.22-0.14*Math.min(this.walkT/0.85,1);   // 0.22 → 0.08
     const head=Math.min(camD+ahead,1.0);
     let anyLit=0;
     for(const L of this.lamps){
       const lampDepth=Math.min(Math.max(-L.z/this.LEN,0),1);
       // 渐亮带：灯头经过后 0.07 深度内无极渐亮
       const d=head-lampDepth;
-      const lit=Math.min(Math.max(d/0.07,0),1);
+      const lit=Math.min(Math.max(d/0.10,0),1);
       anyLit=Math.max(anyLit,lit);
       const f=0.88+0.12*Math.sin(t*7+L.flicker)+0.05*Math.sin(t*23+L.flicker*2);
       // 光池方案：灯具本体用 emissive 表现亮/灭（零光源开销）
       L.lamp.material.emissiveIntensity=1.35*L.dim*f*lit;
     }
     // 环境光跟随已点亮范围
-    this.ambLight.intensity=0.05+0.4*anyLit;
+    // 下限不能太低：0.05 时走廊前段近乎全黑，用户会以为「卡住/黑屏」。
+    // 0.14 足以让墙线可见，又不破坏「黑暗中走向尽头」的悬念。
+    this.ambLight.intensity=0.14+0.33*anyLit;
 
     /* 光池：4 盏滑动主灯跟随相机，只照亮近处（替代 28 盏独立 PointLight）
        布置：相机前方 4/10/16/22 单位处各一盏，交替左右，靠墙照射 */
     if(this.pool){
       const camZ=this.camera.position.z;
+      // 走廊尽头墙在 z = -LEN+2（台座区），灯不得越过
+      const backZ=-this.LEN+2.4;
       for(let i=0;i<this.pool.length;i++){
         const p=this.pool[i];
-        const z=camZ-4-i*6;
+        let z=camZ-4-i*6;
+        let inten=11;                        // 物理单位（坎德拉）下的合适强度
+        // 越界钳制：相机接近尽头时灯会跑到墙后面，
+        // PointLight 无遮挡 → 穿墙照亮台座（物理不可能的光斑）
+        if(z<backZ){
+          const over=backZ-z;                // 超出多少
+          z=backZ+0.05;
+          inten=11*Math.max(0,1-over/6);    // 6 单位内线性淡出
+        }
         p.position.set((i%2===0?-1:1)*(this.W/2-0.28),2.02,z);
-        p.intensity=11;                       // 物理单位（坎德拉）下的合适强度
+        p.intensity=inten;
       }
       // 主光跟随相机，始终照亮前方
       if(this.keyLight){
         this.keyLight.position.set(0,3.6,camZ+1);
-        this.keyLight.target.position.set(0,0.6,camZ-9);
+        this.keyLight.target.position.set(0,0.6,Math.max(camZ-9,backZ));
         this.keyLight.target.updateMatrixWorld();
       }
     }

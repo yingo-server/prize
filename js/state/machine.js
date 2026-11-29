@@ -81,7 +81,9 @@ const STATES={
         $('rainHint').textContent='点一下播放';
         let done=false;
         const onTap=()=>{
-          if(done) return;
+          // 阶段守卫：removeEventListener 只能阻止后续事件，
+          // 无法撤销已进入队列的回调
+          if(done||m.phase!=='video') return;
           done=true;
           $('rainHint').textContent='';
           v.muted=false; v.volume=1;
@@ -113,10 +115,17 @@ const STATES={
         m._videoAssistTimer=fallbackTimer;
       };
       v.play().then(showIt).catch(()=>{
-        setTimeout(()=>{
+        // 重试定时器必须带阶段守卫 + 可清理：
+        // 否则切后台/超时进 walk 后，120ms 到点仍会 play() → 走廊里视频突然出声
+        const retryTimer=setTimeout(()=>{
+          m._videoRetryTimer=null;
+          if(m.phase!=='video') return;
           v.muted=false; v.volume=1;
-          v.play().then(showIt).catch(()=>needGesture());
+          v.play().then(showIt).catch(()=>{
+            if(m.phase==='video') needGesture();
+          });
         },120);
+        m._videoRetryTimer=retryTimer;
       });
       // 到台前 0.5s 音量渐出
       // 监听器必须去重：每次进入 video 都 addEventListener 会随轮次累积，
@@ -153,6 +162,8 @@ const STATES={
         m._videoAssistHandler=null;
       }
       clearTimeout(m._videoAssistTimer);
+      clearTimeout(m._videoRetryTimer);
+      m._videoRetryTimer=null;
       $('rainVideoStage').style.zIndex='52';
       $('rainVideoStage').style.opacity='1';
       m.letter.setPrize(m.prize.name,m.prize.emoji,m.prize.tier);

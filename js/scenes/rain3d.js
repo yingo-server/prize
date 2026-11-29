@@ -239,14 +239,17 @@ class RainScene3D{
     // _updateFocus 会对一个不在场景里的 mesh 做插值（幽灵态），
     // 且相机还停在推近位置（画面歪掉）。必须彻底复位。
     const wasFocused=this.focusing||!!this.picked;
+    // 必须保留 switchCount：用户已经切换过 = 已获得「必不出惩罚」的承诺，
+    // 转屏不该把这个承诺作废（否则下一局可能中罚款）
+    const prevSwitches=this.switchCount||0;
     this._buildRain();
     this.picked=null;
     this.focusing=false;
     this.focusT=0;
-    this.switchCount=0;
+    this.switchCount=prevSwitches;
     this.camera.position.z=7;
     this.camera.lookAt(0,0,0);
-    if(wasFocused&&this.onFocusInterrupted) this.onFocusInterrupted();
+    if(wasFocused&&this.onFocusInterrupted) this.onFocusInterrupted(prevSwitches);
   }
 }
 export {RainScene3D};

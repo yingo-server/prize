@@ -164,7 +164,14 @@ const SFX={
     const v=Math.min(Math.max(sp,0.05),1);
     if(Math.abs(v-this._ambSpeed)<0.04) return;
     this._ambSpeed=v;
-    if(this._ambTimer){ clearTimeout(this._ambTimer); this._ambTimer=null; this._ambTick(); } // 立即重排
+    if(this._ambTimer){
+      clearTimeout(this._ambTimer); this._ambTimer=null;
+      // 重排前必须重置时间基准：_ambNext 是累加的，
+      // 每次重排都让它继续累加 → 逐渐超前真实时间，
+      // 失步检测只查「落后」查不到「超前」→ 环境乐长时间静默
+      this._ambNext=performance.now();
+      this._ambTick();
+    }
   },
   stopAmbient(){ if(this._ambTimer){ clearTimeout(this._ambTimer); this._ambTimer=null; } },
   stopAll(){ this.stopAmbient(); },
@@ -188,7 +195,9 @@ const SFX={
     // 失步检测：后台标签 setTimeout 被节流，_ambNext 会落后真实时间。
     // 若落后超过一个音符间隔就直接重新对齐（否则回前台会 0ms 连发 = 机关枪）
     const now=performance.now();
-    if(this._ambNext<now-300) this._ambNext=now;
+    const interval=1300-920*sp;
+    // 双向失步检测：落后（后台节流）或超前（累加漂移）都要重新对齐
+    if(this._ambNext<now-300 || this._ambNext>now+interval*1.5) this._ambNext=now;
     this._ambTimer=setTimeout(()=>this._ambTick(),Math.max(60,this._ambNext-now));
   }
 };
