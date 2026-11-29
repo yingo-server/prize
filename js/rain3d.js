@@ -137,11 +137,17 @@ class RainScene3D{
       if(this.onSwitch) this.onSwitch();
     }else{
       // 首次选中：其余红包全部进入下落态
-      for(const m of this.items) if(m!==obj) m.userData.mode='falling';
+      for(const m of this.items){
+        if(m===obj) continue;
+        m.userData.mode='falling';
+        if(m.userData.baseScale===undefined) m.userData.baseScale=m.scale.x;
+      }
     }
     this.picked=obj;
     obj.userData.mode='picked';
     obj.userData.baseScale=obj.userData.baseScale||obj.scale.x;
+    obj.userData.focusStartZ=obj.position.z;
+    if(this.onSwitch) this.onSwitch;
     this.focusing=true;
     this.focusT=0;                              // 新红包重新 dolly-in
     this.switchCount=(this.switchCount||0)+(isSwitch?1:0);
@@ -155,7 +161,13 @@ class RainScene3D{
     const e=1-Math.pow(1-this.focusT,3);
     const target=new THREE.Vector3(0,-0.1,4.7);
     this.picked.position.lerp(target,e);
-    this.picked.scale.setScalar(1.25);
+    // z 早期脱离雨场（e*1.7 前置系数），避免穿越同层红包
+    this.picked.position.z=THREE.MathUtils.lerp(
+      this.picked.userData.focusStartZ!==undefined?this.picked.userData.focusStartZ:3,
+      target.z,Math.min(1,e*1.7));
+    const bs=this.picked.userData.baseScale||1;
+    this.picked.scale.setScalar(bs*1.15);           // 相对自身基准放大
+    this.picked.renderOrder=999;
     this.picked.rotation.z*=(1-e);
     this.picked.rotation.y*=(1-e*0.6);
     this.camera.position.z=7-e*0.7;
@@ -181,9 +193,12 @@ class RainScene3D{
         m.rotation.y=Math.sin(m.position.y*0.5+t*0.9)*0.38;
         m.rotation.x=Math.sin(t*0.7+u.phase)*0.10;
       }else if(mode==='falling'){
-        // 下落态：速度减半（原 2.0 → 1.0），缩放渐回原尺寸
-        m.position.y-=dt*1.0;
-        if(m.scale.x>u.baseScale) m.scale.multiplyScalar(Math.max(1-dt*1.2,u.baseScale/m.scale.x));
+        // 下落态：保留各自速度（半速）+ 深度因子，运动连续
+        const depthFactor=1+(3-m.position.z)*0.06;
+        m.position.y-=dt*u.speed*0.5*depthFactor;
+        if(m.position.y<-u.span/2) m.position.y+=u.span;
+        const shrink=1-0.55*(this.focusT||0);
+        m.scale.setScalar(u.baseScale*Math.max(shrink,0.45));
         m.rotation.z+=dt*0.25;
       }
       // picked 由 _updateFocus 处理
