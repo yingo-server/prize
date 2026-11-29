@@ -84,24 +84,36 @@ const SFX={
     const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=180;f.Q.value=2;
     o.connect(f);f.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+dur+0.1);
   },
-  _ambTimer:null,
+  _ambTimer:null,_ambStep:0,_ambSpeed:1,
   startAmbient(){
-    if(this.muted()||this._ambTimer) return;
-    const ac=this.ac(); if(!ac) return;
-    const notes=[261.63,293.66,329.63,392.00,440.00];   // C 五声音阶
-    let step=0;
-    const play=()=>{
-      if(!this._ambTimer) return;
-      const f=notes[step%notes.length];
-      this.tone(f,null,0.6,0.10,'triangle');
-      if(step%2===0) this.tone(f/2,null,1.0,0.05,'sine');  // 低八度垫底
-      step++;
-    };
-    play();
-    this._ambTimer=setInterval(play,900);
+    if(this._ambTimer) return;
+    this._ambStep=0;this._ambSpeed=0.3;   // 起步慢节奏
+    this._ambTick();
+  },
+  _ambTick(){
+    // 节奏与音量随速度：speed∈[0,1] → interval 1300ms→380ms，音量 0.05→0.13
+    if(this._ambTimer) clearTimeout(this._ambTimer);
+    const sp=this._ambSpeed;
+    if(window.App&&App.banPenalty===undefined) {/*noop*/}
+    if(this.muted()){ this._ambTimer=setTimeout(()=>this._ambTick(),400); return; }
+    const ac=this.ac(); if(!ac){ this._ambTimer=setTimeout(()=>this._ambTick(),400); return; }
+    const notes=[261.63,293.66,329.63,392.00,440.00];
+    const step=this._ambStep;
+    const f=notes[step%notes.length];
+    const vol=0.04+0.09*sp;               // 音量随速度
+    this.tone(f,null,0.55,vol,'triangle');
+    if(step%2===0) this.tone(f/2,null,0.95,vol*0.5,'sine');
+    this._ambStep++;
+    // 下一个音符的间隔：速度快→节奏密
+    const interval=1300-920*sp;
+    this._ambTimer=setTimeout(()=>this._ambTick(),interval);
+  },
+  /** 由走廊每帧调用：传入归一化速度 0..1 */
+  setAmbientSpeed(sp){
+    this._ambSpeed=Math.min(Math.max(sp,0.05),1);
   },
   stopAmbient(){
-    if(this._ambTimer){ clearInterval(this._ambTimer); this._ambTimer=null; }
+    if(this._ambTimer){ clearTimeout(this._ambTimer); this._ambTimer=null; }
   },
   snap(){
     if(this.muted())return;const ac=this.ac();if(!ac)return;
@@ -215,6 +227,11 @@ const App={
       // 射灯音效钩子：起音嗡鸣 + 全亮 snap（声画同帧）
       this.letter.onSpotStart=()=>SFX.buzz();
       this.letter.onSpotFull=()=>SFX.snap();
+      // 每帧速度 → 音乐节奏
+      this.letter.onSpeed=sp=>{
+        const vmax=2.4;   // 速度表峰值（手动标定）
+        SFX.setAmbientSpeed(sp/vmax);
+      };
       this._waitWalk();
     },400);
   },

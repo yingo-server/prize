@@ -17,13 +17,13 @@ class CorridorScene{
 
     this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color(0x050403);
-    this.scene.fog=new THREE.FogExp2(0x050403,0.055);   // 走廊纵深雾
+    this.scene.fog=new THREE.FogExp2(0x030201,0.028);   // 长走廊：低密度，远处自然隐入黑暗
 
     this.camera=new THREE.PerspectiveCamera(58,innerWidth/innerHeight,0.05,80);
 
     this.W=3.2;      // 走廊宽
     this.H=3.4;      // 走廊高
-    this.LEN=30;     // 走廊长
+    this.LEN=120;    // 走廊长（4倍：前段无光黑暗区营造悬念）
 
     this._build();
     this.running=false;
@@ -107,10 +107,10 @@ class CorridorScene{
     const armGeo=new THREE.BoxGeometry(0.02,0.02,0.16);   // 弯臂
     const armMat=new THREE.MeshStandardMaterial({color:0x6a4a22,roughness:0.3,metalness:0.8});
     const baseGeo=new THREE.CylinderGeometry(0.045,0.055,0.03,12);
-    for(let i=0;i<6;i++){          // 3 对，从 z=-6 开始向深处
-      const z=-6-i*4.2;
-      // 越靠近邀请函（i 越大）越暗
-      const dim=1-(i/5)*0.45;      // 最里一对亮度 55%
+    for(let i=0;i<14;i++){         // 14 对，覆盖走廊 25%→92%（黑区尽头开始）
+      const z=-(0.25+i*(0.67/13))*this.LEN;
+      // 全部 100% 亮度（点亮节奏本身构成节奏感）
+      const dim=1;
       const pair=[-1,1];
       for(const side of pair){
         const x=side*(this.W/2-0.05);
@@ -126,11 +126,11 @@ class CorridorScene{
         this.scene.add(arm);
         // 灯罩（在臂端）
         const shade=new THREE.Mesh(shadeGeo,shadeMat.clone());
-        shade.material.emissiveIntensity=1.8*dim;
+        shade.material.emissiveIntensity=1.35*dim;
         shade.position.set(x-side*0.16,y-0.02,z);
         this.scene.add(shade);
         // 光源（罩下方）
-        const pt=new THREE.PointLight(0xffb060,3.4*dim,8,1.7);
+        const pt=new THREE.PointLight(0xffb060,2.6*dim,8,1.7);
         pt.position.set(x-side*0.2,y-0.16,z);
         this.scene.add(pt);
         this.lamps.push({lamp:shade,pt,flicker:Math.random()*10,dim});
@@ -183,27 +183,31 @@ class CorridorScene{
     this.baseLight.position.set(0,0.4,-this.LEN+3.4);
     this.scene.add(this.baseLight);
 
-    /* 环境微光（射灯外"稍微亮一点点"） */
-    this.scene.add(new THREE.AmbientLight(0x2a1c10,0.5));
+    /* 环境微光（动态：黑暗区近零，随行进无极恢复） */
+    this.ambLight=new THREE.AmbientLight(0x2a1c10,0.05);
+    this.scene.add(this.ambLight);
 
     /* 相机初始：走廊入口（低视角平视） */
     this.camera.position.set(0,1.55,0);
     this.camera.lookAt(0,1.3,-8);
     this.camStart=this.camera.position.clone();
-    this.camRise=new THREE.Vector3(0,2.55,-this.LEN+8.0);
+    // 中段高点：减速段开始处（3/5）开始上摇
+    this.camRise=new THREE.Vector3(0,2.4,-this.LEN+28);
     // 终点：证书正上方（正俯视、近距离）
     this.camEnd=new THREE.Vector3(0,2.05,-this.LEN+3.1);
-    // 位置样条（Catmull-Rom 经过 3 个控制点）
+    // 位置样条（4 控制点：入口→黑暗区直线→减速上摇→正俯视）
     this._camSpline=new THREE.CatmullRomCurve3([
       this.camStart.clone(),
+      new THREE.Vector3(0,1.6,-this.LEN*0.55),  // 黑暗区中点（直线穿行）
       this.camRise.clone(),
       this.camEnd.clone()
     ],false,'catmullrom',0.5);
-    // 视线样条：平视前方 → 上摇扫过走廊上部 → 收到台面信封
+    // 视线样条：黑区直视深处 → 上摇 → 垂直锁定证书
     this._lookSpline=new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0,1.3,-this.LEN+4),
-      new THREE.Vector3(0,2.5,-this.LEN+4.2),   // 上摇经过的高点
-      new THREE.Vector3(0,1.07,-this.LEN+2.8)   // 最终垂直锁定证书
+      new THREE.Vector3(0,1.4,-this.LEN+10),
+      new THREE.Vector3(0,1.8,-this.LEN+16),    // 黑暗中视线略下压（悬念）
+      new THREE.Vector3(0,2.4,-this.LEN+4.2),   // 上摇高点
+      new THREE.Vector3(0,1.07,-this.LEN+2.8)   // 垂直锁定证书
     ],false,'catmullrom',0.5);
   }
 
@@ -342,21 +346,60 @@ class CorridorScene{
   focus(){ this.focusing=true; }
   open(){ this.tearing=true; }
 
-  /* 解析 S 曲线：梯形速度剖面（accel 0→v, cruise v, decel v→0），保证位移连续 */
+  /* 速度剖面：起步极慢（≈1秒一盏灯，K=0.75 指数缓起）→ 前 3/5 持续加速
+     → 后 2/5 线性减速。速度峰值控制在均匀位移的 2.2 倍内（避免结尾瞬移感） */
+  _buildSpeedTable(){
+    const N=600;
+    const VMAX=2.2;                     // 峰值速度/平均速度 比（抑制结尾冲刺感）
+    // 分段速度设计：
+    //  t∈[0,0.05] 极慢（1秒一盏灯）
+    //  t∈[0.05,0.6] 指数加速到 VMAX
+    //  t∈[0.6,1.0] 线性减速到 0.35VMAX（不是 0——末段仍需滑行到台前）
+    this._speedTable=[];
+    for(let i=0;i<=N;i++){
+      const t=i/N;
+      let v;
+      if(t<0.05){
+        // 极慢起步：v 从 0.18 升到 0.5（平均速度=1）
+        v=0.18+(t/0.05)*0.32;
+      }else if(t<0.6){
+        // 指数加速：0.5 → VMAX
+        const u=(t-0.05)/0.55;
+        v=0.5+(VMAX-0.5)*Math.pow(u,1.6);   // K 效应：前缓后急
+      }else{
+        // 线性减速：VMAX → 0.35
+        const u=(t-0.6)/0.4;
+        v=VMAX-(VMAX-0.35)*u;
+      }
+      this._speedTable.push(v);
+    }
+    // 积分归一化
+    this._posTable=[0];
+    let acc=0;
+    for(let i=1;i<=N;i++){
+      acc+=(this._speedTable[i-1]+this._speedTable[i])/2/N;
+      this._posTable.push(acc);
+    }
+    const total=this._posTable[N];
+    this._posTable=this._posTable.map(p=>p/total);
+    // 速度表也归一化（峰值=VMAX 保持相对关系）
+    const vTotal=total*N;   // 平均速度=1
+    // 不再缩放 speedTable（保留真实比例），位移归一即可
+  }
   _trapezoidPos(t){
-    const A=0.30,D=0.30;                // 加速/减速时间占比
-    const C=1-A-D;                      // 匀速占比
-    if(t<=A){
-      const u=t/A;
-      return u*u*A/2 / (A/2 + C + D/2);   // 位移占比（未归一化，下面统一除）
-    }
-    const totalWeight=A/2+C+D/2;
-    if(t<=A+C){
-      const u=(t-A);
-      return (A/2 + u)/totalWeight;
-    }
-    const u=(t-A-C)/D;
-    return (A/2 + C + (u - u*u/2)*D)/totalWeight;
+    if(!this._posTable) this._buildSpeedTable();
+    const N=this._posTable.length-1;
+    const idx=Math.min(Math.floor(t*N),N-1);
+    const u=t*N-idx;
+    return this._posTable[idx]+(this._posTable[idx+1]-this._posTable[idx])*u;
+  }
+  /* 当前归一化速度（供音乐节奏联动） */
+  _currentSpeed(t){
+    if(!this._speedTable) this._buildSpeedTable();
+    const N=this._speedTable.length-1;
+    const idx=Math.min(Math.floor(t*N),N-1);
+    const u=t*N-idx;
+    return this._speedTable[idx]+(this._speedTable[idx+1]-this._speedTable[idx])*u;
   }
 
   _loop(){
@@ -365,21 +408,34 @@ class CorridorScene{
     const dt=Math.min(this.clock.getDelta(),0.05);
     const t=this.clock.elapsedTime;
 
-    /* 壁灯轻微闪烁（火光感），按各自 dim 缩放 */
+    /* 壁灯逐盏点亮：灯亮速度=移动速度×2；点亮前走廊全黑 */
+    // 相机当前所在深度（0=入口，1=尽头）
+    const camDepth=Math.min(Math.max(-this.camera.position.z/this.LEN,0),1);
+    // 灯亮纯线性：灯头按 walkT 线性推进（0.22→1.0），walkT=0.85 时全部点亮（提前约 0.8s）
+    const head=0.22+(Math.min(this.walkT/0.85,1))*(1.0-0.22);
+    let anyLit=0;
     for(const L of this.lamps){
+      const lampDepth=Math.min(Math.max(-L.pt.position.z/this.LEN,0),1);
+      // 渐亮带：灯头经过后 0.06 深度内无极渐亮
+      const d=head-lampDepth;
+      const lit=Math.min(Math.max(d/0.06,0),1);
+      anyLit=Math.max(anyLit,lit);
       const f=0.88+0.12*Math.sin(t*7+L.flicker)+0.05*Math.sin(t*23+L.flicker*2);
-      L.pt.intensity=3.4*L.dim*f;
-      L.lamp.material.emissiveIntensity=1.8*L.dim*f;
+      L.pt.intensity=2.6*L.dim*f*lit;
+      L.lamp.material.emissiveIntensity=1.35*L.dim*f*lit;
     }
+    // 环境光跟随已点亮范围
+    this.ambLight.intensity=0.05+0.4*anyLit;
 
     /* 走廊穿行：样条轨迹（位置连续 C1）+ 视线样条（无跳变） */
     if(this.walking&&!this.walkDone){
-      this.walkT=Math.min(this.walkT+dt/4.6,1);
+      this.walkT=Math.min(this.walkT+dt/5.5,1);
       const p=this._trapezoidPos(this.walkT);
       // 位置样条：入口→中段高点→终点的 Catmull-Rom（自动平滑，无折角）
       const pos=this._camSpline.getPoint(p);
-      // 视线样条：前方远处 → 台座上方 → 台面信封（同一 splines 家族，速率一致）
       const look=this._lookSpline.getPoint(p);
+      // 速度联动音乐节奏（归一化速度喂给 SFX）
+      if(this.onSpeed){ this.onSpeed(this._currentSpeed(this.walkT)); }
       // 轻微手持感（极小幅度晃动，随行进速度衰减）
       const sway=Math.sin(t*2.1)*0.012*(1-p*0.5);
       this.camera.position.set(pos.x,pos.y+sway,pos.z);
