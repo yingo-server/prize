@@ -67,7 +67,19 @@ const App={
         SFX.setAmbientGain(this.phase==='video'?0.12:0.6);
       }
     });
-    addEventListener('resize',()=>{ this.rain.onResize(); this.letter.onResize(); });
+    // resize 合并到一帧执行（连续 resize 事件会重建多次）
+    let resizeRaf=0;
+    this._onResize=()=>{
+      cancelAnimationFrame(resizeRaf);
+      resizeRaf=requestAnimationFrame(()=>{ this.rain.onResize(); this.letter.onResize(); });
+    };
+    addEventListener('resize',this._onResize,{passive:true});
+    // 转屏打断聚焦态：回到 rain，保留 switchCount（不吞后门）
+    this.rain.onFocusInterrupted=()=>{
+      clearTimeout(this._tearTimer);
+      clearInterval(this._countTimer);
+      if(this.phase==='focus') this.machine.transition('rain');
+    };
     // 首次用户手势：恢复 AudioContext + 预解锁视频播放权限
     // （video.play() 需要用户激活；提前解锁可避免后续 await 跨任务导致许可失效）
     document.addEventListener('pointerdown',()=>{
@@ -120,6 +132,10 @@ const App={
 
   /** 撕开（动作层入口，供状态机超时调用） */
   tear(){ return Actions.tear(this); },
+
+  /** 统一倒计时管理（动作层入口，供状态机调用）
+      注意签名：Actions.armTearTimer(ms, host) —— ms 在前，避免与 host 混淆 */
+  armTearTimer(ms){ return Actions.armTearTimer(ms,this); },
 
   /** 证书阶段点击重开 */
   restart(){ Actions.restart(this); }

@@ -23,12 +23,12 @@ const STATES={
   },
   focus:{
     enter(m,payload){
-      $('rainHint').textContent='再点一下拆开';
+      // 记录进入时刻（双击防抖用）
+      m._focusAt=performance.now();
+      // 统一倒计时：8 秒 + 可见倒计时文案（用户能看到截止线）
       // 超时也必须走 tear()（定奖）—— 直接跳 video 会让 prize 为 null，
       // 证书上出现 undefined，且切换后门失效
-      m._tearTimer=setTimeout(()=>{
-        if(m.phase==='focus') m.tear();
-      },3500);
+      m.armTearTimer(8000);        // 注意：App.armTearTimer 只接受 ms 一个参数
     }
   },
   tearing:{

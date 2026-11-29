@@ -48,7 +48,8 @@ class RainScene3D{
     this.clock=new THREE.Clock();
     this.running=false;
     this._loop=this._loop.bind(this);
-    addEventListener('resize',()=>this.onResize());
+    // 注意：resize 监听只在 rain.js 装配层注册一次。
+    // 场景内再注册一次会导致每次 resize 都重建两遍红包雨（掉帧 + 布局闪跳）。
   }
 
   /* 红包正面纹理：与走廊信封同语言（红底、金封口、福章、噪点） */
@@ -234,7 +235,18 @@ class RainScene3D{
     this.camera.aspect=innerWidth/innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth,innerHeight);
+    // 重建会丢弃所有旧 mesh —— picked 若仍指向旧对象，
+    // _updateFocus 会对一个不在场景里的 mesh 做插值（幽灵态），
+    // 且相机还停在推近位置（画面歪掉）。必须彻底复位。
+    const wasFocused=this.focusing||!!this.picked;
     this._buildRain();
+    this.picked=null;
+    this.focusing=false;
+    this.focusT=0;
+    this.switchCount=0;
+    this.camera.position.z=7;
+    this.camera.lookAt(0,0,0);
+    if(wasFocused&&this.onFocusInterrupted) this.onFocusInterrupted();
   }
 }
 export {RainScene3D};

@@ -12,50 +12,74 @@ const Actions={
   pickEnvelope(host,clientX,clientY){
     if(host.phase!=='rain'&&host.phase!=='focus') return;
     const result=host.rain.pick(clientX,clientY);
-    if(!result){
-      // 未命中任何红包：focus 态给出切换提示（不撕开），rain 态忽略
-      if(host.phase==='focus'){
-        clearTimeout(host._tearTimer);
-        $('rainHint').textContent='点其他红包切换';
-        host._tearTimer=setTimeout(()=>{ if(host.phase==='focus') Actions.tear(host); },3500);
-      }
-      return;
-    }
     if(host.phase==='rain'){
-      // 首次选中
-      SFX.pop();
-      host.machine.transition('focus');
+      if(result==='new'||result==='switch'){
+        SFX.pop();
+        host.machine.transition('focus');
+      }
       return;
     }
-    if(host.phase==='focus'){
-      clearTimeout(host._tearTimer);
-      if(result==='switch'){
-        SFX.whoosh();
-        $('rainHint').textContent='再点一下拆开';
-        host._tearTimer=setTimeout(()=>{
-          if(host.phase==='focus') Actions.tear(host);
-        },3500);
-      }else if(result==='picked'){
-        Actions.tear(host);                // 点原红包=确认撕开
-      }else{
-        // 点空白：提示不撕开
+    if(!result){
+      // 点空白：只提示，不重置倒计时（否则用户可无限拖延），
+      // 也不伪装成「已切换」（否则文案是假承诺）
+      if(host.phase==='focus'){
         $('rainHint').textContent='点其他红包切换';
-        host._tearTimer=setTimeout(()=>{
-          if(host.phase==='focus') Actions.tear(host);
-        },3500);
+        SFX.click();          // 给可感知反馈，否则用户以为「点了没反应」
       }
+      return;
     }
+    // focus 态：显式分派（不靠 phase 反推 result 语义）
+    // 双击防抖：进入 focus 后 420ms 内点同一红包视为双击误触，不撕开。
+    // 否则用户双击第一个红包 = 立刻撕开，既看不到提示也没有切换窗口。
+    if(result==='picked'&&performance.now()-(host._focusAt||0)<420) return;
+    if(result==='switch'){
+      SFX.whoosh();
+      $('rainHint').textContent='已切换 · 点它拆开';
+      // 用户已主动切换 → 取消自动撕开，由用户自己确认（用户表达了「我在挑」）
+      Actions.armTearTimer(0,host);
+    }else if(result==='picked'){
+      Actions.tear(host);                // 点原红包=确认撕开
+    }else if(result==='new'){
+      // focus 态返回 'new' = picked 因 resize 丢失的幽灵态：
+      // 视觉上切换了红包 → 必须伴随后门计数，否则用户以为切换了却仍可能中惩罚
+      SFX.whoosh();
+      $('rainHint').textContent='已切换 · 点它拆开';
+      host.rain.switchCount=(host.rain.switchCount||0)+1;
+      Actions.armTearTimer(0,host);
+    }
+  },
+
+  /** 统一管理自动撕开倒计时
+      ms=0 表示取消自动撕开（用户已主动切换，改由用户自己确认）
+      否则显示可感知的倒计时文案 —— 截止线可见，消除「突然撕开」 */
+  armTearTimer(ms,host){
+    clearTimeout(host._tearTimer);
+    clearInterval(host._countTimer);
+    host._tearTimer=null;host._countTimer=null;
+    if(!ms) return;
+    const deadline=performance.now()+ms;
+    const hint=$('rainHint');
+    host._countTimer=setInterval(()=>{
+      if(host.phase!=='focus'){ clearInterval(host._countTimer); return; }
+      const s=Math.max(0,Math.ceil((deadline-performance.now())/1000));
+      hint.textContent=`再点一下拆开 · ${s}s`;
+    },250);
+    host._tearTimer=setTimeout(()=>{
+      clearInterval(host._countTimer);
+      if(host.phase==='focus') Actions.tear(host,{auto:true});
+    },ms);
   },
   /** 撕开：定奖（切换后门在此生效）+ 进视频
       关键：video.play() 必须发生在用户手势的同一个任务里。
       一旦 await（Config.ready）跨过微任务边界，手势许可即失效 → NotAllowedError。
       故：手势内同步「预热」视频解锁（muted 静音播放再暂停，保留解锁状态），
           定奖放到 await 之后，视频正式播放仍在后续任务中但音频已解锁。 */
-  async tear(host){
+  async tear(host,{auto=false}={}){
     if(host.phase!=='focus') return;
     if(host._tearing) return;
     host._tearing=true;
     clearTimeout(host._tearTimer);
+    clearInterval(host._countTimer);
     host.machine.transition('tearing');
     $('rainHint').textContent='';
     SFX.pop();
@@ -67,7 +91,11 @@ const Actions={
 
     await Config.load();                    // 配置竞态兜底（Promise 缓存，真实等待）
     host.switchCount=host.rain.switchCount||0;
-    host.prize=Prize.draw({banPenalty:host.banPenalty,switched:host.switchCount>0});
+    // auto=true 表示用户没主动确认就被自动撕开 → 按「未同意赌局」处理，排除惩罚
+    host.prize=Prize.draw({
+      banPenalty:host.banPenalty||auto,
+      switched:host.switchCount>0
+    });
     // 注意：这里不再补第二个 pop —— tear 开头已播过，
     // 两个 320→80Hz 正弦同相位叠加 ≈ +6dB 爆音
     setTimeout(()=>host.machine.transition('video'),350);
@@ -125,6 +153,9 @@ const Actions={
     SFX.stopAll();
     SFX.setAmbientGain(1);
     host.switchCount=0;
+    // 必须同时清 3D 场景的计数，否则「切换保底」会跨局累积
+    // → 第二局起无论是否切换都排除惩罚项，概率模型被静默改写
+    host.rain.switchCount=0;
     host.rain.focusing=false;host.rain.picked=null;host.rain.focusT=0;
     host.rain.camera.position.z=7;
     host.rain.camera.lookAt(0,0,0);
