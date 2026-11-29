@@ -190,6 +190,9 @@ const STATES={
     enter(m){
       // 清掉 walk 阶段残留的「请稍候…」定时器，避免它抹掉本阶段的恭喜文案
       clearTimeout(m._hintTimer);
+      // 本阶段的提示走 letterHint，rainHint 必须清空
+      // （否则两层提示同时显示，用户看到重复且矛盾的文字）
+      $('rainHint').textContent='';
       // 不用 snap：射灯全亮时（e>0.92）已经响过一次 snap，
       // 背靠背两次高频噪声像「卡壳」。这里用上行三音的 arrive 更合适。
       SFX.arrive();

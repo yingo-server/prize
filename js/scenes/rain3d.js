@@ -16,7 +16,8 @@ class RainScene3D{
 
     this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color(0x140d06);
-    this.scene.fog=new THREE.Fog(0x140d06,7,26);
+    // 雾 near 7→9：远层（z=-7）原本正好卡在雾的起点，完全看不见
+    this.scene.fog=new THREE.Fog(0x140d06,9,28);
 
     this.camera=new THREE.PerspectiveCamera(55,innerWidth/innerHeight,0.1,60);
     this.camera.position.set(0,0,7);
@@ -91,15 +92,23 @@ class RainScene3D{
   /* 列布局红包，奇数列向下偶数列向上，三层纵深 */
   _buildRain(){
     while(this.items.length){ const m=this.items.pop(); this.scene.remove(m); }
-    const n=innerWidth<400?3:innerWidth<600?4:innerWidth<900?5:7;
+    // 列数：竖屏 375px 原来只有 3 列 × 4 = 12 个，且 62% 在主层，
+    // 加上雾（near 7）吃掉远层 → 首屏肉眼只见 6~7 个。
+    // 竖屏至少要 4~5 列 × 5 个 = 20~25 个才有「雨」的感觉。
+    const n=innerWidth<400?4:innerWidth<600?5:innerWidth<900?6:8;
     const zMain=1.5;
     const d=this.camera.position.z-zMain;
     const worldW=2*Math.tan(this.camera.fov*Math.PI/360)*d*this.camera.aspect;
     const worldH=2*Math.tan(this.camera.fov*Math.PI/360)*d;
     const colW=worldW/n;
+    // 列相位偏移的随机幅度（span 的 12%）
+    const spanOffsetRandom=()=>worldH*1.75*0.12*Math.random();
     for(let c=0;c<n;c++){
       const dir=c%2===0?1:-1;
-      const count=4;
+      const count=5;
+      // 每列独立的 y 相位偏移：列与列不对齐 → 消除「整齐排队」的栅格感，
+      // 这是「不像雨、像散落摆放」的主因
+      const colPhase=(c/n)*spanOffsetRandom();
       for(let k=0;k<count;k++){
         const m=new THREE.Mesh(this.envGeo,this.envMats);
         const layer=Math.random();
@@ -107,11 +116,15 @@ class RainScene3D{
         m.scale.setScalar(s);
         m.rotation.z=(Math.random()-0.5)*0.16;
         m.rotation.y=(Math.random()-0.5)*0.3;
-        m.position.x=-worldW/2+colW*(c+0.5)+(Math.random()-0.5)*0.3;
-        m.position.z=layer<0.62?zMain:(layer<0.87?zMain-3.5:zMain-8);
+        // x 抖动加大到 ±0.35 列宽：打破垂直对齐
+        m.position.x=-worldW/2+colW*(c+0.5)+(Math.random()-0.5)*colW*0.7;
+        m.position.z=layer<0.62?zMain:(layer<0.87?zMain-3.5:zMain-5.5);
         const span=worldH*1.75;
-        let y=-span/2+((k+Math.random()*0.6)/count)*span;
+        // 列内 y 用 (0.25~0.75) 的抖动区间，避免同列等距
+        let y=-span/2+((k+0.25+Math.random()*0.5)/count)*span+colPhase;
         if(dir<0) y=-y;
+        // 环绕时保持 y 在 span 内
+        y=((y+span/2)%span+span)%span-span/2;
         m.position.y=y;
         m.userData={dir,speed:1.5+Math.random()*0.9,span,baseRotZ:m.rotation.z,phase:Math.random()*6.28};
         this.scene.add(m);

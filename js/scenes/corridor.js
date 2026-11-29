@@ -213,8 +213,11 @@ class CorridorScene{
     this.camStart=this.camera.position.clone();
     // 中段高点：减速段开始处（3/5）开始上摇
     this.camRise=new THREE.Vector3(0,2.4,-79);          // ≈2/3 等距
-    // 终点：证书正上方（正俯视、近距离）
-    this.camEnd=new THREE.Vector3(0,2.05,-this.LEN+3.1);
+    /* 终点：证书正上方正俯视。
+       距离必须够远 —— 竖屏 aspect≈0.46，相机高 2.05 时水平视野只有 0.50，
+       而证书宽 0.78 → 占画面 157%，左右各裁掉约 28%。
+       y=2.9 时距离 1.82，水平视野 0.93 → 证书占 84%，四周留出走廊边框。 */
+    this.camEnd=new THREE.Vector3(0,2.9,-this.LEN+3.35);
     // 位置样条（4 控制点：入口→黑暗区直线→减速上摇→正俯视）
     this._camSpline=new THREE.CatmullRomCurve3([
       this.camStart.clone(),
