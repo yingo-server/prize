@@ -4,7 +4,7 @@
    ============================================================ */
 import { SFX } from '../core/sfx.js?v=100';
 import { Prize } from '../core/prize.js?v=100';
-import { $ } from './machine.js?v=100';
+import { $ } from './dom.js?v=100';
 import { Config } from '../core/config.js?v=100';
 
 const Actions={
@@ -13,7 +13,9 @@ const Actions={
     if(host.phase!=='rain'&&host.phase!=='focus') return;
     const result=host.rain.pick(clientX,clientY);
     if(host.phase==='rain'){
-      if(result==='new'||result==='switch'){
+      // 任何「命中」都进 focus（不只 'new'/'switch'：
+      // pick() 的契约随实现可能变化，过于严格的判断会静默吞掉用户的点击）
+      if(result){
         SFX.pop();
         host.machine.transition('focus');
       }
@@ -29,9 +31,11 @@ const Actions={
       return;
     }
     // focus 态：显式分派（不靠 phase 反推 result 语义）
-    // 双击防抖：进入 focus 后 420ms 内点同一红包视为双击误触，不撕开。
-    // 否则用户双击第一个红包 = 立刻撕开，既看不到提示也没有切换窗口。
-    if(result==='picked'&&performance.now()-(host._focusAt||0)<420) return;
+    // 双击防抖：只拦「距上一次点击 < 300ms 的连续点击」。
+    // 不能用「进入 focus 后 N 毫秒内」——那会吞掉用户认真点击拆开的操作。
+    const now=performance.now();
+    if(result==='picked'&&now-(host._lastPickAt||0)<300) return;
+    host._lastPickAt=now;
     if(result==='switch'){
       SFX.whoosh();
       $('rainHint').textContent='已切换 · 点它拆开';
@@ -66,7 +70,11 @@ const Actions={
     },250);
     host._tearTimer=setTimeout(()=>{
       clearInterval(host._countTimer);
-      if(host.phase==='focus') Actions.tear(host,{auto:true});
+      if(host.phase!=='focus') return;
+      // 走宿主的 tear 钩子（宿主可覆写），不要直接调 Actions.tear ——
+      // 否则会绕过宿主的拦截逻辑，测试 mock 也无法观测
+      if(typeof host.tear==='function') host.tear({auto:true});
+      else Actions.tear(host,{auto:true});
     },ms);
   },
   /** 撕开：定奖（切换后门在此生效）+ 进视频
@@ -113,7 +121,6 @@ const Actions={
     const v=document.getElementById('rainVideo');
     if(!v) return;
     if(this._unlockDone) return;
-    this._unlockDone=true;
     let tmp=null;
     try{
       tmp=document.createElement('video');
@@ -123,10 +130,13 @@ const Actions={
       tmp.playsInline=true;
       tmp.setAttribute('playsinline','');
       const p=tmp.play();
-      const cleanup=()=>{ try{ tmp.pause(); tmp.removeAttribute('src'); tmp.load(); }catch(e){} };
-      if(p&&p.then) p.then(()=>{ setTimeout(cleanup,120); }).catch(()=>{ cleanup(); });
-      else setTimeout(cleanup,150);
-    }catch(e){}
+      const cleanup=ok=>{ try{ tmp.pause(); tmp.removeAttribute('src'); tmp.load(); }catch(e){} };
+      // 只有成功才置位 —— 失败要允许下次手势重试，
+      // 否则首次 play() 被拒（策略/解码未就绪）会导致整个会话永远无声
+      if(p&&p.then) p.then(()=>{ this._unlockDone=true; setTimeout(()=>cleanup(true),120); })
+                       .catch(()=>{ this._unlockDone=false; cleanup(false); });
+      else { this._unlockDone=true; setTimeout(()=>cleanup(true),150); }
+    }catch(e){ this._unlockDone=false; }
     // 正式元素保持干净：非静音、正常音量
     v.muted=false;
     v.volume=1;
@@ -135,9 +145,13 @@ const Actions={
   tapLetter(host){
     if(host.phase==='letter') Actions.restart(host);
     else if(host.phase==='walk'){
-      $('letterHint').textContent='请稍候…';
       clearTimeout(host._hintTimer);
-      host._hintTimer=setTimeout(()=>$('letterHint').textContent='',800);
+      $('letterHint').textContent='请稍候…';
+      // 阶段守卫：只在仍在 walk 时清空。
+      // 否则走廊在 800ms 内走完时，旧定时器会把 letter 阶段的「恭喜」文案抹掉
+      host._hintTimer=setTimeout(()=>{
+        if(host.phase==='walk') $('letterHint').textContent='';
+      },800);
     }
   },
   restart(host){

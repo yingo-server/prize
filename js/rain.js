@@ -8,7 +8,8 @@ import { RainScene3D } from './scenes/rain3d.js?v=100';
 import { CorridorScene } from './scenes/corridor.js?v=100';
 import { SFX } from './core/sfx.js?v=100';
 import { Config } from './core/config.js?v=100';
-import { Machine,$ } from './state/machine.js?v=100';
+import { Machine } from './state/machine.js?v=100';
+import { $ } from './state/dom.js?v=100';
 import { Actions } from './state/actions.js?v=100';
 
 const App={
@@ -130,8 +131,9 @@ const App={
   /** walk 完成回调（corridor 调用） */
   _waitWalkDone(){ Actions.waitWalkDone(this); },
 
-  /** 撕开（动作层入口，供状态机超时调用） */
-  tear(){ return Actions.tear(this); },
+  /** 撕开（动作层入口，供状态机超时调用）
+      opts.auto=true 表示「用户没主动确认就被自动撕开」→ 排除惩罚项 */
+  tear(opts){ return Actions.tear(this,opts||{}); },
 
   /** 统一倒计时管理（动作层入口，供状态机调用）
       注意签名：Actions.armTearTimer(ms, host) —— ms 在前，避免与 host 混淆 */

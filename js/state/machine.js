@@ -6,8 +6,8 @@
 import { SFX } from '../core/sfx.js?v=100';
 import { Prize } from '../core/prize.js?v=100';
 import { Config } from '../core/config.js?v=100';
-
-const $=id=>document.getElementById(id);
+import { Actions } from './actions.js?v=100';
+import { $ } from './dom.js?v=100';
 
 /* 状态表：进入动作集中管理 */
 const STATES={
@@ -28,7 +28,9 @@ const STATES={
       // 统一倒计时：8 秒 + 可见倒计时文案（用户能看到截止线）
       // 超时也必须走 tear()（定奖）—— 直接跳 video 会让 prize 为 null，
       // 证书上出现 undefined，且切换后门失效
-      m.armTearTimer(8000);        // 注意：App.armTearTimer 只接受 ms 一个参数
+      // 注意：直接调 Actions（状态机层 → 动作层，单向），
+      // 不要依赖宿主提供方法 —— 那是隐式契约，换个 host 就崩
+      Actions.armTearTimer(8000,m);
     }
   },
   tearing:{
@@ -86,19 +88,27 @@ const STATES={
           else showIt();
           $('rainVideoStage').removeEventListener('pointerdown',onTap,true);
           clearTimeout(fallbackTimer);
+          m._videoAssistHandler=null;
         };
         $('rainVideoStage').addEventListener('pointerdown',onTap,true);
+        // 存到 host 以便离开 video 时清理 —— 否则切后台回来，
+        // 兜底定时器会在走廊阶段触发 v.play()（视频突然在走廊里出声/出画面）
+        m._videoAssistHandler=onTap;
         // 兜底：4 秒内用户没点 → 静默播放（至少要有画面），再不行才跳过
         const fallbackTimer=setTimeout(()=>{
           if(done) return;
           done=true;
           $('rainHint').textContent='';
           $('rainVideoStage').removeEventListener('pointerdown',onTap,true);
+          m._videoAssistHandler=null;
+          // 阶段守卫：已离开 video 就不该再播放
+          if(m.phase!=='video') return;
           try{ v.muted=true; }catch(e){}          // 退而求其次：静音但有画面
           const p=v.play();
           if(p&&p.then) p.then(showIt).catch(()=>{ m.machine.transition('walk'); });
           else showIt();
         },4000);
+        m._videoAssistTimer=fallbackTimer;
       };
       v.play().then(showIt).catch(()=>{
         setTimeout(()=>{
@@ -135,6 +145,12 @@ const STATES={
       const vv=$('rainVideo');
       try{ vv.pause(); }catch(e){}
       vv.onended=null;
+      // 清理「点一下播放」的辅助监听与兜底定时器
+      if(m._videoAssistHandler){
+        $('rainVideoStage').removeEventListener('pointerdown',m._videoAssistHandler,true);
+        m._videoAssistHandler=null;
+      }
+      clearTimeout(m._videoAssistTimer);
       $('rainVideoStage').style.zIndex='52';
       $('rainVideoStage').style.opacity='1';
       m.letter.setPrize(m.prize.name,m.prize.emoji,m.prize.tier);
@@ -158,6 +174,8 @@ const STATES={
   },
   letter:{
     enter(m){
+      // 清掉 walk 阶段残留的「请稍候…」定时器，避免它抹掉本阶段的恭喜文案
+      clearTimeout(m._hintTimer);
       // 不用 snap：射灯全亮时（e>0.92）已经响过一次 snap，
       // 背靠背两次高频噪声像「卡壳」。这里用上行三音的 arrive 更合适。
       SFX.arrive();
