@@ -21,8 +21,9 @@ body{
 /* ---------- 顶栏（悬浮） ---------- */
 .topbar{
   position:fixed;top:0;left:0;right:0;z-index:45;
-  height:56px;display:flex;align-items:center;justify-content:space-between;
-  padding:0 12px;
+  height:calc(56px + env(safe-area-inset-top,0px));display:flex;align-items:center;justify-content:space-between;
+  /* padding 顺序：先左右再上下，避免后面的 padding-top 覆盖安全区 */
+  padding:env(safe-area-inset-top,0px) 12px 0 12px;
   background:linear-gradient(to bottom,rgba(26,18,8,.85),rgba(26,18,8,0));
   pointer-events:none;
 }
@@ -61,7 +62,8 @@ body{
 /* ---------- 3D 红包雨 ---------- */
 #rainGL{position:fixed;inset:0;z-index:10;display:block;touch-action:none;cursor:pointer}
 .rain-hint{
-  position:fixed;bottom:24px;left:0;right:0;z-index:60;
+  /* safe-area：刘海屏/手势条设备上 bottom:24px 会被系统栏遮挡 */
+  position:fixed;bottom:calc(24px + env(safe-area-inset-bottom,0px));left:0;right:0;z-index:60;
   text-align:center;color:rgba(255,230,200,.6);font-size:13px;pointer-events:none;
   letter-spacing:1px;
   text-shadow:0 1px 6px rgba(0,0,0,.8);
@@ -77,14 +79,14 @@ body{
 #rainLetterStage{position:fixed;inset:0;z-index:53;display:none;background:transparent;cursor:pointer;transition:none}
 #letterGL{position:absolute;inset:0;width:100%;height:100%;touch-action:none;opacity:1;transition:none}
 .letter-hint{
-  position:absolute;bottom:60px;left:0;right:0;z-index:2;
+  position:absolute;bottom:calc(60px + env(safe-area-inset-bottom,0px));left:0;right:0;z-index:2;
   text-align:center;color:rgba(255,240,210,.75);font-size:14px;pointer-events:none;
   text-shadow:0 1px 4px rgba(0,0,0,.8);
 }
 
 /* ---------- Snackbar ---------- */
 .snackbar{
-  position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);
+  position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));transform:translate(-50%,16px);
   background:#323232;color:#fff;padding:14px 22px;border-radius:4px;
   font-size:14px;box-shadow:var(--e3);
   opacity:0;pointer-events:none;
@@ -97,3 +99,24 @@ body{
   .seal-main{font-size:30px}
   .popover{min-width:200px}
 }
+
+/* ---------- 无障碍 / 动效降级 ---------- */
+/* 尊重系统「减少动态效果」设置：关闭所有过渡与动画 */
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{
+    animation-duration:.001ms !important;
+    animation-iteration-count:1 !important;
+    transition-duration:.001ms !important;
+    scroll-behavior:auto !important;
+  }
+}
+/* 键盘可达性：焦点可见（WebView/桌面浏览器） */
+:focus-visible{
+  outline:2px solid #ffd27f;
+  outline-offset:2px;
+}
+/* 触屏设备上 :focus 会残留高亮，用 :focus:not(:focus-visible) 消除 */
+:focus:not(:focus-visible){outline:none}
+/* 设置按钮与开关的无障碍增强 */
+.icon-btn:focus-visible{box-shadow:0 0 0 3px rgba(255,210,127,.45)}
+.switch input:focus-visible + .track{box-shadow:0 0 0 3px rgba(255,210,127,.45)}

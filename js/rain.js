@@ -33,17 +33,27 @@ const App={
     // 证书舞台：walk 提示 / letter 重开
     $('rainLetterStage').addEventListener('click',()=>Actions.tapLetter(this));
     // 设置悬浮窗
-    const pop=$('settingsPop'),mask=$('popMask');
-    $('settingsBtn').addEventListener('click',()=>{
+    const pop=$('settingsPop'),mask=$('popMask'),setBtn=$('settingsBtn');
+    const closePop=()=>{
+      pop.classList.remove('show');mask.classList.remove('show');
+      pop.setAttribute('aria-hidden','true');
+      setTimeout(()=>mask.hidden=true,180);
+      // 焦点归还给触发按钮
+      try{ setBtn.focus(); }catch(e){}
+    };
+    setBtn.addEventListener('click',()=>{
       const open=pop.classList.toggle('show');
       pop.setAttribute('aria-hidden',String(!open));
       mask.hidden=!open;
       requestAnimationFrame(()=>mask.classList.toggle('show',open));
       SFX.click();
+      // 焦点移入弹窗（键盘用户能直接操作开关）
+      if(open) setTimeout(()=>{ try{ $('soundToggle').focus(); }catch(e){} },60);
     });
-    mask.addEventListener('click',()=>{
-      pop.classList.remove('show');mask.classList.remove('show');
-      setTimeout(()=>mask.hidden=true,180);
+    mask.addEventListener('click',closePop);
+    // Esc 关闭弹窗
+    document.addEventListener('keydown',e=>{
+      if(e.key==='Escape'&&pop.classList.contains('show')) closePop();
     });
     $('soundToggle').addEventListener('change',()=>{
       SFX.click();
@@ -69,6 +79,21 @@ const App={
       Actions.unlockVideo();
     },{capture:true});
     document.addEventListener('contextmenu',e=>e.preventDefault());
+    // 键盘可达性：Enter/Space 选中一个随机红包（canvas 对键盘不可操作）
+    document.addEventListener('keydown',e=>{
+      if(e.key!=='Enter'&&e.key!==' ') return;
+      if(this.phase!=='rain'&&this.phase!=='focus') return;
+      const tag=(document.activeElement&&document.activeElement.tagName)||'';
+      if(tag==='INPUT'||tag==='BUTTON'||tag==='TEXTAREA') return;
+      e.preventDefault();
+      const items=this.rain.items.filter(m=>!m.userData.released);
+      if(!items.length) return;
+      const m=items[Math.floor(Math.random()*items.length)];
+      // 投影到屏幕坐标复用 pick 逻辑
+      const v=m.position.clone().project(this.rain.camera);
+      const x=(v.x*0.5+0.5)*innerWidth, y=(-v.y*0.5+0.5)*innerHeight;
+      Actions.pickEnvelope(this,x,y);
+    });
     // 切后台：video 阶段直接跳走廊
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden){
