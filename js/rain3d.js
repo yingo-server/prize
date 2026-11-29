@@ -34,6 +34,7 @@ class RainScene3D{
     this.envGeo=new THREE.BoxGeometry(0.9,1.26,0.07);
     this.envMats=this._envMaterials();
     this.items=[];
+    this.switchCount=0;
     this._buildRain();
 
     /* 拾取 */
@@ -90,7 +91,7 @@ class RainScene3D{
   _buildRain(){
     while(this.items.length){ const m=this.items.pop(); this.scene.remove(m); }
     const n=innerWidth<400?3:innerWidth<600?4:innerWidth<900?5:7;
-    const zMain=3;
+    const zMain=1.5;
     const d=this.camera.position.z-zMain;
     const worldW=2*Math.tan(this.camera.fov*Math.PI/360)*d*this.camera.aspect;
     const worldH=2*Math.tan(this.camera.fov*Math.PI/360)*d;
@@ -101,7 +102,7 @@ class RainScene3D{
       for(let k=0;k<count;k++){
         const m=new THREE.Mesh(this.envGeo,this.envMats);
         const layer=Math.random();
-        const s=(layer<0.62?1.0:0.78)+Math.random()*0.18;
+        const s=(layer<0.62?0.72:0.56)+Math.random()*0.14;
         m.scale.setScalar(s);
         m.rotation.z=(Math.random()-0.5)*0.16;
         m.rotation.y=(Math.random()-0.5)*0.3;
@@ -119,43 +120,46 @@ class RainScene3D{
     this.span=worldH*1.75;
   }
 
-  /* 点击拾取（返回是否命中） */
+  /* 点击拾取：首次=选中；聚焦中再点其他红包=临时切换（旧红包回到雨中下落）
+     返回 'new'（首次选中）| 'switch'（切换）| false（未命中） */
   pick(clientX,clientY){
-    if(this.focusing) return false;
     this.pointer.x=(clientX/innerWidth)*2-1;
     this.pointer.y=-(clientY/innerHeight)*2+1;
     this.ray.setFromCamera(this.pointer,this.camera);
     const hits=this.ray.intersectObjects(this.items);
-    if(hits.length){
-      this.picked=hits[0].object;
-      this.focusTargetPos.copy(this.picked.position);
-      this.focusing=true;
-      this.focusT=0;
-      return true;
+    if(!hits.length) return false;
+    const obj=hits[0].object;
+    if(this.picked===obj) return false;         // 点同一个忽略
+    const isSwitch=!!this.picked;
+    if(isSwitch){
+      // 旧红包释放：回到雨中下落，缩放渐回原尺寸
+      this.picked.userData.mode='falling';
+      if(this.onSwitch) this.onSwitch();
+    }else{
+      // 首次选中：其余红包全部进入下落态
+      for(const m of this.items) if(m!==obj) m.userData.mode='falling';
     }
-    return false;
+    this.picked=obj;
+    obj.userData.mode='picked';
+    obj.userData.baseScale=obj.userData.baseScale||obj.scale.x;
+    this.focusing=true;
+    this.focusT=0;                              // 新红包重新 dolly-in
+    this.switchCount=(this.switchCount||0)+(isSwitch?1:0);
+    return isSwitch?'switch':'new';
   }
 
-  /* dolly-in：红包浮起至相机前方 2.2 距离放大居中，相机微推 */
+  /* dolly-in：选中红包从当前位置飞至相机前方居中放大，相机微推 */
   _updateFocus(dt){
     if(!this.focusing||!this.picked) return;
     this.focusT=Math.min(this.focusT+dt/0.6,1);
     const e=1-Math.pow(1-this.focusT,3);
-    // 终点：相机前 2.2（相机 z=7 → 红包 z=4.8），居中略低
     const target=new THREE.Vector3(0,-0.1,4.7);
     this.picked.position.lerp(target,e);
     this.picked.scale.setScalar(1.25);
     this.picked.rotation.z*=(1-e);
     this.picked.rotation.y*=(1-e*0.6);
-    // 相机只微推（保持距离感）
     this.camera.position.z=7-e*0.7;
     this.camera.lookAt(0,-0.1,4.7);
-    // 其余红包下坠缩小淡出
-    for(const m of this.items){
-      if(m===this.picked) continue;
-      m.position.y-=dt*2.0;
-      m.scale.multiplyScalar(1-dt*0.3);
-    }
   }
 
   _loop(){
@@ -164,19 +168,25 @@ class RainScene3D{
     const dt=Math.min(this.clock.getDelta(),0.05);
     const t=this.clock.elapsedTime;
 
-    if(!this.focusing){
-      for(const m of this.items){
-        const u=m.userData;
-        // 速度按深度分层：近层快远层慢（视差感）
+    for(const m of this.items){
+      const u=m.userData;
+      const mode=u.mode||'flow';
+      if(mode==='flow'){
+        // 未选中前：正常流动（深度分层视差）
         const depthFactor=1+(3-m.position.z)*0.06;
         m.position.y+=u.dir*u.speed*depthFactor*dt;
         if(u.dir>0&&m.position.y>u.span/2) m.position.y-=u.span;
         if(u.dir<0&&m.position.y<-u.span/2) m.position.y+=u.span;
-        // 翻转+摆动增强（红包有"翻滚"生命力）
         m.rotation.z=u.baseRotZ+Math.sin(m.position.y*0.8+t*1.4)*0.16;
         m.rotation.y=Math.sin(m.position.y*0.5+t*0.9)*0.38;
-        m.rotation.x=Math.sin(t*0.7+u.phase)*0.10;   // 轻微前后倾
+        m.rotation.x=Math.sin(t*0.7+u.phase)*0.10;
+      }else if(mode==='falling'){
+        // 下落态：速度减半（原 2.0 → 1.0），缩放渐回原尺寸
+        m.position.y-=dt*1.0;
+        if(m.scale.x>u.baseScale) m.scale.multiplyScalar(Math.max(1-dt*1.2,u.baseScale/m.scale.x));
+        m.rotation.z+=dt*0.25;
       }
+      // picked 由 _updateFocus 处理
     }
     this._updateFocus(dt);
     this.renderer.render(this.scene,this.camera);

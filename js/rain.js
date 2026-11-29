@@ -1,7 +1,7 @@
 /* 红包雨主逻辑（全 3D）：
    3D 红包雨 → 点击 dolly-in 聚焦 → 黑场撕开过渡 → 绿幕视频 → 3D 走廊 → 邀请函 */
 import { RainScene3D } from './rain3d.js';
-import { CorridorScene } from './corridor.js';
+import { CorridorScene } from './corridor.js?v=76';
 
 const $=id=>document.getElementById(id);
 let PRIZES=[
@@ -28,14 +28,19 @@ let PRIZES=[
     xhr.send();
   }catch(e){ window.__cfgStatus='ERR:'+e.message.slice(0,60); }
 })();
-const drawPrize=()=>{
-  // banPenalty=true 表示"禁用惩罚项"（与设置语义一致）；App?. 可选链避免 TDZ
-  const banned=!!window.App?.banPenalty;
-  const pool=PRIZES.filter(p=>!(p.isPenalty&&banned));
+const drawPrize=function(){
+  // banPenalty=true = 禁用惩罚项；经过临时切换（switchCount>0）= 后门必出非惩罚
+  const banned=!!(this&&this.banPenalty);
+  const switched=!!(this&&this.switchCount>0);
+  let pool=PRIZES.filter(p=>!(p.isPenalty&&(banned||switched)));
   const src=pool.length?pool:PRIZES.filter(p=>!p.isPenalty);
   if(!src.length) return PRIZES[0];
   let r=Math.random()*src.reduce((s,p)=>s+p.w,0);
-  for(const p of src){ r-=p.w; if(r<=0) return p; }
+  for(const p of src){ r-=p.w; if(r<=0){
+    // 奖品等级：非惩罚且权重≤15 视为"大额奖"（灯光用品红/酒红）
+    p.tier=(!p.isPenalty&&p.w<=15)?'premium':'normal';
+    return p;
+  } }
   return src[0];
 };
 
@@ -130,7 +135,7 @@ const SFX={
 
 /* ---------- 主流程 ---------- */
 const App={
-  phase:'rain',prize:null,
+  phase:'rain',prize:null,switchCount:0,banPenalty:false,
   init(){
     this.rain=new RainScene3D($('rainGL'));
     this.letter=new CorridorScene($('letterGL'));
@@ -143,11 +148,14 @@ const App={
     $('rainGL').addEventListener('click',e=>{
       if(this.phase==='focus'){ clearTimeout(this._tearTimer); this.tearTransition(); return; }
       if(this.phase!=='rain') return;
-      if(this.rain.pick(e.clientX,e.clientY)){
+      const result=this.rain.pick(e.clientX,e.clientY);
+      if(result){
         this.phase='focus';
         SFX.pop();
+        if(result==='switch') SFX.whoosh();       // 切换红包的破空声
         $('rainHint').textContent='再点一下拆开';
-        // dolly-in 完成后等待用户再点一次拆开；同时挂 3.5s 超时自动推进（防呆）
+        // dolly-in 后等待用户再点一次拆开；3.5s 超时自动推进（防呆）
+        clearTimeout(this._tearTimer);
         this._tearTimer=setTimeout(()=>{ if(this.phase==='focus') this.tearTransition(); },3500);
       }
     });
@@ -194,7 +202,8 @@ const App={
   /* 黑场撕开过渡：3D 聚焦完成 → 暗场 → 视频亮起（亮度衔接） */
   tearTransition(){
     this.phase='tearing';
-    this.prize=drawPrize();          // 拆开瞬间才定奖（公平感）
+    App.switchCount=this.rain.switchCount||0;
+    this.prize=drawPrize.call(App);          // 拆开瞬间定奖；切换过后门生效
     $('rainHint').textContent='';
     SFX.pop();
     // 撕开音后视频亮起：黑场 0.35s 让暗部自然衔接
@@ -206,7 +215,15 @@ const App={
       v.currentTime=0;v.muted=true;v.style.opacity='0';
       v.style.transition='opacity .35s';
       v.onended=()=>this.showLetter();
-      v.play().then(()=>{v.muted=false;v.style.opacity='1';setTimeout(()=>$('rainDim').classList.remove('show'),200);}).catch(()=>{});
+      v.play().then(()=>{v.muted=true;v.style.opacity='1';setTimeout(()=>$('rainDim').classList.remove('show'),200);}).catch(()=>{});
+      // 视频只留音乐：全程静音+ambient 铺底
+      SFX.startAmbient();
+      SFX.setAmbientSpeed(0.4);
+      // 到台前 0.5s：音量渐出只留音乐（兼容未来带音轨视频）
+      v.addEventListener('timeupdate',()=>{
+        const remain=v.duration-v.currentTime;
+        if(remain<0.5&&remain>0){ try{ v.volume=Math.max(0,remain/0.5); }catch(e){} }
+      });
     },350);
   },
   showLetter(){
