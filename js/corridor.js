@@ -191,7 +191,8 @@ class CorridorScene{
     this.camera.lookAt(0,1.3,-8);
     this.camStart=this.camera.position.clone();
     this.camRise=new THREE.Vector3(0,2.55,-this.LEN+8.0);
-    this.camEnd=new THREE.Vector3(0,1.9,-this.LEN+5.2);
+    // 终点：证书正上方（正俯视、近距离）
+    this.camEnd=new THREE.Vector3(0,2.05,-this.LEN+3.1);
     // 位置样条（Catmull-Rom 经过 3 个控制点）
     this._camSpline=new THREE.CatmullRomCurve3([
       this.camStart.clone(),
@@ -201,8 +202,8 @@ class CorridorScene{
     // 视线样条：平视前方 → 上摇扫过走廊上部 → 收到台面信封
     this._lookSpline=new THREE.CatmullRomCurve3([
       new THREE.Vector3(0,1.3,-this.LEN+4),
-      new THREE.Vector3(0,2.3,-this.LEN+3.5),   // 上摇经过的高点
-      new THREE.Vector3(0,1.06,-this.LEN+2.8)   // 最终锁定台面
+      new THREE.Vector3(0,2.5,-this.LEN+4.2),   // 上摇经过的高点
+      new THREE.Vector3(0,1.07,-this.LEN+2.8)   // 最终垂直锁定证书
     ],false,'catmullrom',0.5);
   }
 
@@ -273,7 +274,8 @@ class CorridorScene{
     this._drawCert();
     this.certTex=new THREE.CanvasTexture(this.certCanvas);
     this.certTex.colorSpace=THREE.SRGBColorSpace;this.certTex.anisotropy=8;
-    const frontMat=new THREE.MeshStandardMaterial({map:this.certTex,roughness:0.72,metalness:0.04});
+    const frontMat=new THREE.MeshStandardMaterial({map:this.certTex,roughness:0.96,metalness:0.0,
+      emissive:0x2a2418,emissiveIntensity:0.5});
     body.material=frontMat;
     return g;
   }
@@ -410,6 +412,9 @@ class CorridorScene{
         this.spotDone=true;
         this.spot.position.set(tx,ty,tz);
         this.spotTarget.position.set(0,this.envHomePos.y,this.envHomePos.z);
+        // 到位稳态：压光强防证书白纸过曝（哑光材质+柔光）
+        this.spot.intensity=26;
+        this.spot.penumbra=0.92;
       }
     }
 

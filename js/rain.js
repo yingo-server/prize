@@ -1,7 +1,7 @@
 /* 红包雨主逻辑（全 3D）：
    3D 红包雨 → 点击 dolly-in 聚焦 → 黑场撕开过渡 → 绿幕视频 → 3D 走廊 → 邀请函 */
 import { RainScene3D } from './rain3d.js';
-import { CorridorScene } from './corridor.js?v=63';
+import { CorridorScene } from './corridor.js';
 
 const $=id=>document.getElementById(id);
 let PRIZES=[
@@ -83,6 +83,25 @@ const SFX={
     g.gain.exponentialRampToValueAtTime(0.001,t+dur+0.05);
     const f=ac.createBiquadFilter();f.type='bandpass';f.frequency.value=180;f.Q.value=2;
     o.connect(f);f.connect(g);g.connect(ac.destination);o.start(t);o.stop(t+dur+0.1);
+  },
+  _ambTimer:null,
+  startAmbient(){
+    if(this.muted()||this._ambTimer) return;
+    const ac=this.ac(); if(!ac) return;
+    const notes=[261.63,293.66,329.63,392.00,440.00];   // C 五声音阶
+    let step=0;
+    const play=()=>{
+      if(!this._ambTimer) return;
+      const f=notes[step%notes.length];
+      this.tone(f,null,0.6,0.10,'triangle');
+      if(step%2===0) this.tone(f/2,null,1.0,0.05,'sine');  // 低八度垫底
+      step++;
+    };
+    play();
+    this._ambTimer=setInterval(play,900);
+  },
+  stopAmbient(){
+    if(this._ambTimer){ clearInterval(this._ambTimer); this._ambTimer=null; }
   },
   snap(){
     if(this.muted())return;const ac=this.ac();if(!ac)return;
@@ -191,7 +210,8 @@ const App={
     setTimeout(()=>{
       this.letter.startWalk();
       $('letterHint').textContent='正在走向邀请函…';
-      SFX.roar();                              // 推进启动轰鸣（与画面同步）
+      SFX.startAmbient();                      // 走廊推进全程配乐（五声音阶）
+      SFX.roar();                              // 启动轰鸣叠加
       // 射灯音效钩子：起音嗡鸣 + 全亮 snap（声画同帧）
       this.letter.onSpotStart=()=>SFX.buzz();
       this.letter.onSpotFull=()=>SFX.snap();
@@ -203,7 +223,7 @@ const App={
     this.letter.onWalkDone=()=>{
       this.phase='letter';
       SFX.snap();
-      SFX.startAmbient();            // 接替视频声音，避免突然安静
+      // ambient 已在走廊启动时开始，这里保持播放
       $('letterHint').textContent='恭喜！点击任意处再来一次';
     };
     setTimeout(()=>{
