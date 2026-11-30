@@ -39,16 +39,16 @@ class RainScene3D{
        20 个红包 × 6 组 = 120 次 draw call —— 移动端是实打实的开销。
        折中：只分 2 组（正面 / 其余五面）→ 20 个红包 = 40 次 draw call。
        比 120 少 2/3，又保住正面纹理与侧面的纯色质感。 */
-    /* BoxGeometry 的索引按面顺序排列：+X(0-1) -X(2-3) +Y(4-5)
-       -Y(6-7) +Z(8-9) -Z(10-11)，每面 6 个索引。
-       正面(+Z)=索引 8..11 → 单独一组用带纹理材质；
-       其余五面合并为另一组用纯色材质。
+    /* BoxGeometry 共 36 个索引（6 面 × 2 三角形 × 3 顶点），
+       面顺序：+X(0-5) -X(6-11) +Y(12-17) -Y(18-23) +Z(24-29) -Z(30-35)。
+       正面(+Z)=索引 24..29 → 材质1（带纹理）；其余五面 → 材质0（纯色）。
+       两组必须覆盖全部 36 个索引，否则部分面不会被渲染。
        结果：20 个红包 × 2 组 = 40 次 draw call（原来 120 次）。 */
     this.envGeo=new THREE.BoxGeometry(0.9,1.26,0.07);
     this.envGeo.clearGroups();
-    this.envGeo.addGroup(8,6,1);          // 组1 = 正面(+Z)，带纹理
-    this.envGeo.addGroup(0,8,0);          // 组0 = +X/-X/+Y/-Y，纯色
-    this.envGeo.addGroup(14,6,0);         // 组0 += -Z(-Z)，纯色
+    this.envGeo.addGroup(0,24,0);         // +X(0-5) -X(6-11) +Y(12-17) -Y(18-23)
+    this.envGeo.addGroup(24,6,1);         // +Z(24-29) 正面，带纹理
+    this.envGeo.addGroup(30,6,0);         // -Z(30-35) 背面，纯色
     this.envMats=this._envMaterials();
     this.items=[];
     this.switchCount=0;
