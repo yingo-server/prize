@@ -88,18 +88,7 @@ const App={
       Actions.unlockVideo();
     },{capture:true});
     document.addEventListener('contextmenu',e=>e.preventDefault());
-    // 横屏提示：点击关闭 + 转屏时自动隐藏（横屏无需提示）
-    $('rotateTip').addEventListener('click',e=>{
-      e.stopPropagation();
-      $('rotateTip').classList.add('hidden');
-      $('rotateTip').style.display='none';
-    });
-    addEventListener('resize',()=>{
-      const tip=$('rotateTip');
-      if(!tip.classList.contains('hidden')){
-        tip.style.display=innerWidth>innerHeight?'none':'flex';
-      }
-    });
+
     // 键盘可达性：Enter/Space 选中一个随机红包（canvas 对键盘不可操作）
     document.addEventListener('keydown',e=>{
       if(e.key!=='Enter'&&e.key!==' ') return;
