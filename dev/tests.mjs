@@ -8,10 +8,10 @@ import { group, assert, eq, ok, summary } from './testkit.mjs';
 
 /* ---------- 1. 装 mock（必须在 import 业务模块之前） ---------- */
 const REAL_PRIZES = [
-  { name: '谢谢参与', weight: 50, isPenalty: false, emoji: '😐' },
-  { name: '5 元红包', weight: 25, isPenalty: false, emoji: '💰' },
-  { name: '10 元红包', weight: 15, isPenalty: false, emoji: '💎' },
-  { name: '罚款 5 元', weight: 10, isPenalty: true, emoji: '💸' },
+  { name: '谢谢参与', weight: 50, isPenalty: false },
+  { name: '5 元现金红包', weight: 25, isPenalty: false },
+  { name: '10 元现金红包', weight: 15, isPenalty: false },
+  { name: '扣除 5 元权益', weight: 10, isPenalty: true },
 ];
 installBrowserMocks({ prizes: REAL_PRIZES });
 MockXHR.payload = { 奖品: REAL_PRIZES };
@@ -134,17 +134,16 @@ await group('B. 定奖逻辑 core/prize.js', async t => {
     const c = {};
     const N = 3000;
     for (let i = 0; i < N; i++) { const n = Prize.draw({}).name; c[n] = (c[n] || 0) + 1; }
-    ok((c['10 元红包'] || 0) > 0, '10 元红包从未出现');
-    ok((c['10 元红包'] || 0) / N < 0.25, '10 元红包出现率 ' + ((c['10 元红包'] || 0) / N).toFixed(3) + ' 偏高');
+    ok((c['10 元现金红包'] || 0) > 0, '10 元现金红包从未出现');
+    ok((c['10 元现金红包'] || 0) / N < 0.25, '10 元现金红包出现率 ' + ((c['10 元现金红包'] || 0) / N).toFixed(3) + ' 偏高');
     ok((c['谢谢参与'] || 0) / N > 0.35, '谢谢参与出现率异常低');
-    ok((c['罚款 5 元'] || 0) / N > 0.05, '惩罚项出现率异常低');
+    ok((c['扣除 5 元权益'] || 0) / N > 0.05, '惩罚项出现率异常低');
   });
   await t.test('B11 draw() 无参数调用不崩，且返回结构完整', () => {
     const p = Prize.draw();
     ok(p && typeof p.name === 'string', '缺 name');
     ok(typeof p.isPenalty === 'boolean', '缺 isPenalty');
     ok(typeof p.tier === 'string', '缺 tier');
-    ok(typeof p.emoji === 'string', '缺 emoji');
   });
 });
 
@@ -168,7 +167,7 @@ await group('C. 配置加载 core/config.js', async t => {
     await Config.load();
     eq(Config.ready, true, 'Config.ready 未置位');
     eq(Config.prizes.length, REAL_PRIZES.length);
-    eq(Config.prizes[1].name, '5 元红包');
+    eq(Config.prizes[1].name, '5 元现金红包');
     eq(Config.prizes[3].isPenalty, true);
   });
   await t.test('C5 加载失败（XHR error）时回退默认奖池', async () => {
@@ -208,14 +207,13 @@ await group('C. 配置加载 core/config.js', async t => {
     ok(dt >= 4000 && dt <= 7000, '兜底耗时 ' + dt + 'ms 不在预期 5000ms 附近');
     eq(M.Config.ready, true);
   });
-  await t.test('C9 奖池字段被规范化（weight>=0.01 / emoji 缺省 / isPenalty 布尔）', async () => {
+  await t.test('C9 奖池字段被规范化（weight>=0.01 / isPenalty 布尔）', async () => {
     const M = await import('../js/core/config.js?fresh=norm');
     MockXHR.payload = { 奖品: [{ name: 'X', weight: -5 }, { name: 'Y', weight: 'abc' }] };
     MockXHR.mode = 'ok';
     await withTimeout(M.Config.load(), 1000, 'Config.load() [norm]');
     MockXHR.payload = { 奖品: REAL_PRIZES };
     eq(M.Config.prizes[0].weight, 0.01, '负权重未被夹到 0.01');
-    eq(M.Config.prizes[0].emoji, '🎁', '缺省 emoji 未补齐');
     eq(M.Config.prizes[1].weight, 1, '非法权重未回落到 1');
     eq(M.Config.prizes[0].isPenalty, false);
   });
@@ -557,7 +555,6 @@ await group('F. 动作层 state/actions.js（定奖链路）', async t => {
     h.machine.transition('focus');
     await Actions.tear(h);
     ok(h.prize && h.prize.name, 'prize 未生成');
-    ok(h.prize.emoji, 'prize 缺 emoji');
     ok(['premium', 'normal'].indexOf(h.prize.tier) >= 0, 'tier 非法: ' + h.prize.tier);
   });
 });
