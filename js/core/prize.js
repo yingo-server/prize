@@ -11,20 +11,22 @@ const Prize={
     const all=Config.prizes;
     const pool=all.filter(p=>!(p.isPenalty&&(banPenalty||switched)));
     const src=pool.length?pool:all.filter(p=>!p.isPenalty);
+    /* tier 三档：penalty（惩罚）/ premium（大额）/ normal
+       惩罚项必须标 penalty —— 否则射灯/壁灯不会变红，
+       「中奖惩罚」在视觉上毫无区别。 */
+    const tierOf=p=>p.isPenalty?'penalty':(!p.isPenalty&&p.weight<=15?'premium':'normal');
     if(!src.length){
       // 兜底必须是「非惩罚」语义：回退到 all[0] 可能正是惩罚项，
       // 会违背「切换后必出非惩罚」的承诺
-      return {name:'谢谢参与',emoji:'😐',weight:1,isPenalty:false,tier:'normal'};
+      return {name:'谢谢参与',weight:1,isPenalty:false,tier:'normal'};
     }
     let r=Math.random()*src.reduce((s,p)=>s+p.weight,0);
     for(const p of src){
       r-=p.weight;
-      if(r<=0){
-        return {...p,tier:(!p.isPenalty&&p.weight<=15)?'premium':'normal'};
-      }
+      if(r<=0) return {...p,tier:tierOf(p)};
     }
     const last=src[src.length-1];
-    return {...last,tier:(!last.isPenalty&&last.weight<=15)?'premium':'normal'};
+    return {...last,tier:tierOf(last)};
   }
 };
 export {Prize};
