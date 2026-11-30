@@ -72,7 +72,11 @@ body{
 /* ---------- 视频过渡 ---------- */
 /* 舞台层必须透明：黑底会在视频/走廊淡入期间盖住下层 → 视觉上的黑屏闪现 */
 #rainVideoStage{position:fixed;inset:0;z-index:52;display:none;background:transparent;transition:none}
-#rainVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:1;transition:none}
+/* object-fit:contain —— 完整显示整个画面，不裁掉左右。
+   之前的 cover 会把 1280x720 横屏裁成竖屏可见区（有效宽度仅 ~333px），
+   等效分辨率暴跌 → 用户看到的「视频分辨率太低」。
+   contain 保留全部像素；上下留黑边由舞台底色承接。 */
+#rainVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;opacity:1;transition:none;background:#000}
 
 /* ---------- 3D 邀请函场景 ---------- */
 /* 走廊层同理：transition:none 保证不会停在半透明中间态（后台标签过渡会暂停） */
@@ -120,3 +124,20 @@ body{
 /* 设置按钮与开关的无障碍增强 */
 .icon-btn:focus-visible{box-shadow:0 0 0 3px rgba(255,210,127,.45)}
 .switch input:focus-visible + .track{box-shadow:0 0 0 3px rgba(255,210,127,.45)}
+
+/* ---------- 横屏提示（视频为 1280x720 横屏素材） ---------- */
+#rotateTip{
+  position:absolute;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));
+  transform:translateX(-50%);
+  display:flex;align-items:center;gap:6px;
+  padding:8px 14px;border:none;border-radius:999px;
+  background:rgba(20,12,6,.62);color:rgba(255,240,220,.88);
+  font-size:13px;letter-spacing:.5px;font-family:inherit;
+  cursor:pointer;backdrop-filter:blur(6px);
+  -webkit-backdrop-filter:blur(6px);
+  transition:opacity .25s var(--ease);
+  z-index:2;
+}
+#rotateTip .ic{width:16px;height:16px;flex:none}
+#rotateTip:active{background:rgba(20,12,6,.8)}
+#rotateTip.hidden{opacity:0;pointer-events:none}
