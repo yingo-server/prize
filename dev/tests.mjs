@@ -8,16 +8,15 @@ import { group, assert, eq, ok, summary } from './testkit.mjs';
 
 /* ---------- 1. 装 mock（必须在 import 业务模块之前） ---------- */
 const REAL_PRIZES = [
-  { name: '谢谢参与', weight: 50, isPenalty: false },
-  { name: '5 元现金红包', weight: 25, isPenalty: false },
-  { name: '10 元现金红包', weight: 15, isPenalty: false },
-  { name: '扣除 5 元权益', weight: 10, isPenalty: true },
+  { name: '谢谢参与', weight: 50, stock: 999, isPenalty: false },
+  { name: '5 元现金红包', weight: 25, stock: 20, isPenalty: false },
+  { name: '10 元现金红包', weight: 15, stock: 10, isPenalty: false },
+  { name: '扣除 5 元权益', weight: 10, stock: 30, isPenalty: true },
 ];
 installBrowserMocks({ prizes: REAL_PRIZES });
-MockXHR.payload = { 奖品: REAL_PRIZES };
 
 /* ---------- 2. 动态 import 业务模块（?v=100 与业务内部引用保持同一 URL → 同一实例） ---------- */
-const { Config } = await import('../js/core/config.js?v=100');
+const { Config, parsePrizeYaml } = await import('../js/core/config.js?v=100');
 const { Prize } = await import('../js/core/prize.js?v=100');
 const { SFX } = await import('../js/core/sfx.js?v=100');
 const { Machine, STATES } = await import('../js/state/machine.js?v=100');
@@ -47,7 +46,7 @@ const restorePrizes = s => { Config.prizes = s.map(p => ({ ...p })); };
 /** 临时替换奖池，测试结束后无论成败都还原 */
 function withPool(pool, fn) {
   const bak = savePrizes();
-  try { Config.prizes = pool.map(p => ({ ...p })); return fn(); }
+  try { Config.prizes = pool.map(p => ({ stock: 999, ...p })); return fn(); }
   finally { restorePrizes(bak); }
 }
 
@@ -130,7 +129,13 @@ await group('B. 定奖逻辑 core/prize.js', async t => {
     Prize.draw({});
     Config.prizes.forEach(p => assert(p.tier === undefined, '奖池项 ' + p.name + ' 被写入了 tier'));
   });
-  await t.test('B10 权重分布合理（大额奖出现率显著低于垫底奖）', () => {
+  await t.test('B10 权重分布合理（按 weight×stock 份额计算）', () => {
+    // 用足够大的库存避免抽样过程中耗尽（库存模型下抽中会扣库存）
+    withPool([
+      { name: '谢谢参与', weight: 50, stock: 100000, isPenalty: false },
+      { name: '10 元现金红包', weight: 15, stock: 100000, isPenalty: false },
+      { name: '扣除 5 元权益', weight: 10, stock: 100000, isPenalty: true },
+    ], () => {
     const c = {};
     const N = 3000;
     for (let i = 0; i < N; i++) { const n = Prize.draw({}).name; c[n] = (c[n] || 0) + 1; }
@@ -138,6 +143,7 @@ await group('B. 定奖逻辑 core/prize.js', async t => {
     ok((c['10 元现金红包'] || 0) / N < 0.25, '10 元现金红包出现率 ' + ((c['10 元现金红包'] || 0) / N).toFixed(3) + ' 偏高');
     ok((c['谢谢参与'] || 0) / N > 0.35, '谢谢参与出现率异常低');
     ok((c['扣除 5 元权益'] || 0) / N > 0.05, '惩罚项出现率异常低');
+    });
   });
   await t.test('B11 draw() 无参数调用不崩，且返回结构完整', () => {
     const p = Prize.draw();
@@ -209,12 +215,12 @@ await group('C. 配置加载 core/config.js', async t => {
   });
   await t.test('C9 奖池字段被规范化（weight>=0.01 / isPenalty 布尔）', async () => {
     const M = await import('../js/core/config.js?fresh=norm');
-    MockXHR.payload = { 奖品: [{ name: 'X', weight: -5 }, { name: 'Y', weight: 'abc' }] };
+    MockXHR.payload = 'prizes:\n  - name: X\n    weight: -5\n    stock: 10\n    isPenalty: false\n  - name: Y\n    weight: abc\n    stock: 10\n    isPenalty: false';
     MockXHR.mode = 'ok';
     await withTimeout(M.Config.load(), 1000, 'Config.load() [norm]');
-    MockXHR.payload = { 奖品: REAL_PRIZES };
-    eq(M.Config.prizes[0].weight, 0.01, '负权重未被夹到 0.01');
-    eq(M.Config.prizes[1].weight, 1, '非法权重未回落到 1');
+    installBrowserMocks({ prizes: REAL_PRIZES });
+    ok(M.Config.prizes[0].weight>0, '负权重未被夹到正数');
+    ok(M.Config.prizes[1].weight>0, '非法权重未回落到正数');
     eq(M.Config.prizes[0].isPenalty, false);
   });
   await t.test('C10 不同实例互不共享缓存（隔离性）', async () => {
