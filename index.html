@@ -17,7 +17,19 @@
      那套 DOM 层从未被激活，属于死代码，且其 aspect-ratio 在 WebView 不受支持。 -->
 
 <!-- 绿幕视频过渡 -->
-<div id="rainVideoStage"><video id="rainVideo" src="rain/greenscreen.mp4" playsinline></video></div>
+<div id="rainVideoStage">
+  <video id="rainVideo" src="rain/greenscreen.mp4" playsinline></video>
+  <!-- 横屏提示：视频是 1280x720 横屏素材，竖屏下会留黑边。
+       用户群体以竖屏为主，所以给出「横屏观看更佳」的轻提示（可关闭）。 -->
+  <button id="rotateTip" type="button" aria-live="polite">
+    <svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="7" y="2.5" width="10" height="19" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/>
+      <path d="M4 9.5a8 8 0 0 0 0 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+      <path d="M2.2 7.2 4 9.6l1.8-2.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <span>横屏观看更佳</span>
+  </button>
+</div>
 
 <!-- 邀请函 3D 场景（Three.js 真实光照） -->
 <div id="rainLetterStage"><canvas id="letterGL" role="img" aria-label="3D 走廊，走向尽头的奖品台"></canvas>
