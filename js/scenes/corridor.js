@@ -153,6 +153,21 @@ class CorridorScene{
         this.lampZ.push(z);
       }
     }
+    /* 壁灯实际位置（成对分组，按 z 从近到远排序）：
+       光池的 PointLight 必须钉在这些真实坐标上 ——
+       按「相对相机固定偏移」放置会让光晕跟着摄像头游动。 */
+    this.wallPairs=[];
+    {
+      const byZ=new Map();
+      for(const L of this.lamps){
+        const p=L.lamp.position;
+        if(!byZ.has(L.z)) byZ.set(L.z,[]);
+        byZ.get(L.z).push({x:p.x,y:p.y-0.14,z:p.z});
+      }
+      for(const [z,arr] of [...byZ.entries()].sort((a,b)=>b[0]-a[0])){
+        this.wallPairs.push({z,left:arr[0],right:arr[1]||arr[0]});
+      }
+    }
     baseInst.count=instIdx; armInst.count=instIdx;
     baseInst.instanceMatrix.needsUpdate=true;
     armInst.instanceMatrix.needsUpdate=true;
@@ -491,27 +506,35 @@ class CorridorScene{
        布置：相机前方 4/10/16/22 单位处各一盏，交替左右，靠墙照射 */
     if(this.pool){
       const camZ=this.camera.position.z;
-      // 走廊尽头墙在 z = -LEN+2（台座区），灯不得越过
       const backZ=-this.LEN+2.4;
-      for(let i=0;i<this.pool.length;i++){
-        const p=this.pool[i];
-        let z=camZ-4-i*6;
-        let inten=11;                        // 物理单位（坎德拉）下的合适强度
-        // 越界钳制：相机接近尽头时灯会跑到墙后面，
-        // PointLight 无遮挡 → 穿墙照亮台座（物理不可能的光斑）
-        if(z<backZ){
-          const over=backZ-z;                // 超出多少
-          z=backZ+0.05;
-          inten=11*Math.max(0,1-over/6);    // 6 单位内线性淡出
+      /* 滑动窗口：池灯绑定到「相机前方最近的若干盏真实壁灯」。
+         关键 —— 光源必须落在灯的实际坐标上。
+         之前按「相对相机固定偏移」放置（camZ-4-i*6），
+         光晕会随相机游动，看起来像灯在滑动而不是灯固定不动。 */
+      if(this.wallPairs&&this.wallPairs.length){
+        // wallPairs 已按 z 从近到远排序；找相机前方第一盏
+        let base=0;
+        while(base<this.wallPairs.length && this.wallPairs[base].z>camZ) base++;
+        for(let i=0;i<this.pool.length;i++){
+          const p=this.pool[i];
+          const pair=this.wallPairs[base+i];
+          if(!pair){ p.intensity=0; continue; }
+          // 交替取左/右，让两侧墙面都被照到
+          const src=(i%2===0)?pair.left:pair.right;
+          let inten=11;
+          if(src.z<backZ){
+            const over=backZ-src.z;
+            inten=11*Math.max(0,1-over/6);   // 越过尽头墙则淡出
+          }
+          // 平滑移动：槽位换绑到另一盏灯时不瞬移
+          if(!p.userData) p.userData={};
+          const ud=p.userData;
+          if(ud.tx===undefined){ ud.tx=src.x; ud.ty=src.y; ud.tz=src.z; }
+          const k=Math.min(1,dt*6);
+          ud.tx+=(src.x-ud.tx)*k; ud.ty+=(src.y-ud.ty)*k; ud.tz+=(src.z-ud.tz)*k;
+          p.position.set(ud.tx,ud.ty,ud.tz);
+          p.intensity=inten;
         }
-        p.position.set((i%2===0?-1:1)*(this.W/2-0.28),2.02,z);
-        p.intensity=inten;
-      }
-      // 主光跟随相机，始终照亮前方
-      if(this.keyLight){
-        this.keyLight.position.set(0,3.6,camZ+1);
-        this.keyLight.target.position.set(0,0.6,Math.max(camZ-9,backZ));
-        this.keyLight.target.updateMatrixWorld();
       }
     }
 
