@@ -22,12 +22,14 @@ const App={
     try{
       const s=JSON.parse(localStorage.getItem('rainSettings')||'{}');
       this.banPenalty=!!s.banPenalty;
+      this.forcePenalty=!!s.forcePenalty;
       this.skipVideo=!!s.skipVideo;
       if(s.muted!==undefined){
         $('soundToggle').checked=!s.muted;
         SFX.setMuted(!!s.muted);
       }
       $('banPenaltyToggle').checked=this.banPenalty;
+      $('forcePenaltyToggle').checked=this.forcePenalty;
       $('skipVideoToggle').checked=this.skipVideo;
     }catch(e){}
     this.rain=new RainScene3D($('rainGL'));
@@ -87,6 +89,12 @@ const App={
     $('skipVideoToggle').addEventListener('change',()=>{
       SFX.click();
       this.skipVideo=$('skipVideoToggle').checked;
+      this.saveSettings();
+    });
+    // 必中惩罚（调试）：定奖时强制抽惩罚项
+    $('forcePenaltyToggle').addEventListener('change',()=>{
+      SFX.click();
+      this.forcePenalty=$('forcePenaltyToggle').checked;
       this.saveSettings();
     });
     // resize 合并到一帧执行（连续 resize 事件会重建多次）
@@ -160,7 +168,8 @@ const App={
       localStorage.setItem('rainSettings',JSON.stringify({
         muted:SFX.muted(),
         banPenalty:this.banPenalty,
-        skipVideo:this.skipVideo
+        skipVideo:this.skipVideo,
+        forcePenalty:this.forcePenalty
       }));
     }catch(e){}
   },
