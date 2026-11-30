@@ -97,10 +97,13 @@ const Actions={
     // 用 Math.max 而非直接赋值，避免某条路径把计数覆盖成 0。
     host.switchCount=Math.max(host.switchCount||0,host.rain.switchCount||0);
     // auto=true 表示用户没主动确认就被自动撕开 → 按「未同意赌局」处理，排除惩罚
-    host.prize=Prize.draw({
-      banPenalty:host.banPenalty||auto,
-      switched:host.switchCount>0
-    });
+    // forcePenalty（调试开关）最高优先：无视「禁用惩罚」与切换后门，必出惩罚项
+    host.prize=host.forcePenalty
+      ?Prize.drawPenalty()
+      :Prize.draw({
+          banPenalty:host.banPenalty||auto,
+          switched:host.switchCount>0
+        });
     // 注意：这里不再补第二个 pop —— tear 开头已播过，
     // 两个 320→80Hz 正弦同相位叠加 ≈ +6dB 爆音
     // 设置项「跳过视频动画」：定奖后直接进走廊
