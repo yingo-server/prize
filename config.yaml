@@ -1,0 +1,33 @@
+# 红包雨奖品名单（YAML）
+# 字段：
+#   name       奖品名称（必填）
+#   weight     权重（必填，正浮点数）—— 概率按 weight × stock 综合计算
+#   stock      库存数量（必填，非负整数）—— 抽中一次扣 1，扣到 0 后不再参与抽奖
+#   isPenalty  是否为惩罚奖（必填，true/false）—— 惩罚奖触发血红灯光 + 罚单 + 视频倒放
+#
+# 概率计算示例：A(weight=50,stock=999) 的份额 = 49950，
+#                B(weight=15,stock=3) 的份额 = 45，
+#               总份额 49995 → A 概率 ≈ 99.91%，B 概率 ≈ 0.09%。
+# 库存为 0 的奖品不参与抽样；所有库存耗尽时回退到「谢谢参与」兜底。
+# 奖品数量不限，按需往下追加即可。
+
+prizes:
+  - name: 谢谢参与
+    weight: 50
+    stock: 999
+    isPenalty: false
+
+  - name: 5 元现金红包
+    weight: 25
+    stock: 20
+    isPenalty: false
+
+  - name: 10 元现金红包
+    weight: 15
+    stock: 10
+    isPenalty: false
+
+  - name: 扣除 5 元权益
+    weight: 10
+    stock: 30
+    isPenalty: true
