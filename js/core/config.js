@@ -1,11 +1,12 @@
 /* ============================================================
    core/config.js — 配置加载层（唯一职责：奖品表加载与就绪承诺）
    ============================================================ */
+// 默认奖池必须与 config.json 保持一致（离线/加载失败时的兜底）
 const DEFAULT_PRIZES=[
-  {name:'谢谢参与',weight:50,isPenalty:false,emoji:'😐'},
-  {name:'5 元红包',weight:25,isPenalty:false,emoji:'💰'},
-  {name:'10 元红包',weight:15,isPenalty:false,emoji:'💎'},
-  {name:'罚款 5 元',weight:10,isPenalty:true,emoji:'💸'}
+  {name:'谢谢参与',weight:50,isPenalty:false},
+  {name:'5 元现金红包',weight:25,isPenalty:false},
+  {name:'10 元现金红包',weight:15,isPenalty:false},
+  {name:'扣除 5 元权益',weight:10,isPenalty:true}
 ];
 
 const Config={
@@ -30,7 +31,6 @@ const Config={
             if(Array.isArray(d.奖品)&&d.奖品.length){
               this.prizes=d.奖品.map(p=>({
                 name:String(p.name),
-                emoji:p.emoji||'🎁',
                 weight:Math.max(0.01,Number(p.weight)||1),
                 isPenalty:!!p.isPenalty
               }));
