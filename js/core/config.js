@@ -109,6 +109,19 @@ const Config={
       if(r<=0) return take(pool[i]);
     }
     return take(pool[pool.length-1]);
+  },
+  /** 只从惩罚项里抽（必中惩罚调试用），仍扣库存 */
+  drawPenalty(){
+    const pool=this.prizes.filter(p=>p.stock>0&&p.isPenalty);
+    if(!pool.length) return null;
+    const shares=pool.map(p=>p.weight*p.stock);
+    const total=shares.reduce((a,b)=>a+b,0);
+    let r=Math.random()*total;
+    for(let i=0;i<pool.length;i++){
+      r-=shares[i];
+      if(r<=0) return take(pool[i]);
+    }
+    return take(pool[pool.length-1]);
   }
 };
 /** 扣库存并返回奖品副本（不改原奖池对象） */
