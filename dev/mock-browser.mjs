@@ -123,12 +123,22 @@ export class MockElement {
 }
 
 export class MockDocument {
+  /* 页面里真实存在的元素 id（与 index.html 保持一致） */
+  static knownIds = new Set([
+    'rainGL', 'rainVideoStage', 'rainVideo', 'rainLetterStage', 'letterGL',
+    'topbar', 'settingsBtn', 'popMask', 'settingsPop', 'soundToggle',
+  ]);
+
   constructor() {
     this._els = new Map();
     this.hidden = false; this.readyState = 'complete';
     this._listeners = {};
   }
+  /* 只有真实存在的元素才返回 —— 已从 DOM 移除的元素
+     （如提示文字 rainHint/letterHint）必须返回 null，
+     否则测试会误以为它们还在。 */
   getElementById(id) {
+    if (MockDocument.knownIds && !MockDocument.knownIds.has(id)) return null;
     if (!this._els.has(id)) this._els.set(id, new MockElement(id));
     return this._els.get(id);
   }
