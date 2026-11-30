@@ -1,6 +1,6 @@
 /* ============================================================
    state/actions.js — 动作层（唯一职责：用户输入 → 状态机转移）
-   点击语义：rain 态点红包=选中；focus 态点原红包=撕开/点其他=切换/点空=提示
+   点击语义：rain 态点红包=选中；focus 态点原红包=撕开/点其他=切换/点空=无效
    ============================================================ */
 import { SFX } from '../core/sfx.js?v=100';
 import { Prize } from '../core/prize.js?v=100';
@@ -22,8 +22,7 @@ const Actions={
       return;
     }
     if(!result){
-      // 点空白：只提示，不重置倒计时（否则用户可无限拖延），
-      // 也不伪装成「已切换」（否则文案是假承诺）
+      // 点空白：无动作（不重置倒计时、不伪装成切换 —— 已无提示文字）
       if(host.phase==='focus'){
         SFX.click();          // 给可感知反馈，否则用户以为「点了没反应」
       }
@@ -52,7 +51,7 @@ const Actions={
 
   /** 统一管理自动撕开倒计时
       ms=0 表示取消自动撕开（用户已主动切换，改由用户自己确认）
-      否则显示可感知的倒计时文案 —— 截止线可见，消除「突然撕开」 */
+      倒计时不再显示文字，仅作为后台兜底 */
   armTearTimer(ms,host){
     clearTimeout(host._tearTimer);
     clearInterval(host._countTimer);
@@ -74,7 +73,7 @@ const Actions={
   },
   /** 撕开：定奖（切换后门在此生效）+ 进视频
       关键：video.play() 必须发生在用户手势的同一个任务里。
-      一旦 await（Config.ready）跨过微任务边界，手势许可即失效 → NotAllowedError。
+      一旦 await（Config.load()）跨过微任务边界，手势许可即失效 → NotAllowedError。
       故：手势内同步「预热」视频解锁（muted 静音播放再暂停，保留解锁状态），
           定奖放到 await 之后，视频正式播放仍在后续任务中但音频已解锁。 */
   async tear(host,{auto=false}={}){
@@ -160,11 +159,7 @@ const Actions={
   /** 证书阶段点击 → 重开 */
   tapLetter(host){
     if(host.phase==='letter') Actions.restart(host);
-    else if(host.phase==='walk'){
-      clearTimeout(host._hintTimer);
-      // 阶段守卫：只在仍在 walk 时清空。
-      // 否则走廊在 800ms 内走完时，旧定时器会把 letter 阶段的「恭喜」文案抹掉
-    }
+
   },
   restart(host){
     host._tearing=false;
