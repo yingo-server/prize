@@ -59,7 +59,7 @@ textarea{width:100%;height:220px;background:#0f0b07;border:1px solid #3a2e1e;bor
   </div>
   <div style="margin-top:10px"><textarea id="yaml" spellcheck="false" placeholder="点「生成 YAML」或在此粘贴现有配置后点「导入 YAML」"></textarea></div>
   <div class="err" id="err"></div>
-  <div class="hint">份额 = weight × stock，概率 = 份额 / 总份额。stock: ∞ 表示无限库存。抽中一次 stock 减 1，减到 0 自动退出奖池。</div>
+  <div class="hint">份额 = weight × stock，概率 = 份额 / 总份额。stock: -1 表示无限库存。抽中一次 stock 减 1，减到 0 自动退出奖池。</div>
 </div>
 
 <script>
@@ -77,7 +77,7 @@ function render(){
     <div class="row">
       <input type="text" class="f-name" value="${esc(it.name)}" data-i="${i}" data-k="name" placeholder="名称">
       <input type="number" class="f-num" value="${it.weight}" data-i="${i}" data-k="weight" step="0.1" min="0" placeholder="权重">
-      <input type="text" class="f-num" value="${it.stock===Infinity?'∞':it.stock}" data-i="${i}" data-k="stock" placeholder="库存">
+      <input type="text" class="f-num" value="${it.stock===-1?-1:it.stock}" data-i="${i}" data-k="stock" placeholder="库存">
       <label class="f-pen"><input type="checkbox" data-i="${i}" data-k="isPenalty" ${it.isPenalty?'checked':''}>惩罚</label>
       <span class="share" data-share="${i}"></span>
       <button class="f-del" data-del="${i}" title="删除">×</button>
@@ -87,7 +87,7 @@ function render(){
     const i=+e.target.dataset.i,k=e.target.dataset.k;
     if(k===undefined)return;
     if(k==='isPenalty')items[i].isPenalty=e.target.checked;
-    else if(k==='stock')items[i].stock=e.target.value.trim()==='∞'?Infinity:Math.max(0,parseInt(e.target.value)||0);
+    else if(k==='stock')items[i].stock=e.target.value.trim()==='-1'?-1:Math.max(0,parseInt(e.target.value)||0);
     else if(k==='weight')items[i].weight=Math.max(0,parseFloat(e.target.value)||0);
     else items[i].name=e.target.value;
     updateStats();
@@ -122,12 +122,12 @@ $('export').onclick=()=>{
   if(!pool.length){$('err').textContent='没有有效奖品（需要名称、权重>0、库存>0）';return;}
   $('yaml').value=
     '# 红包雨奖品名单（由生成器导出）\n'+
-    '# 份额 = weight × stock；抽中扣 1 库存；stock: ∞ = 无限库存\n'+
+    '# 份额 = weight × stock；抽中扣 1 库存；stock: -1 = 无限库存\n'+
     'prizes:\n'+
     pool.map(it=>
       `  - name: ${it.name.includes(':')?'"'+it.name+'"':it.name}\n`+
       `    weight: ${it.weight}\n`+
-      `    stock: ${it.stock===Infinity?'∞':it.stock}\n`+
+      `    stock: ${it.stock===-1?-1:it.stock}\n`+
       `    isPenalty: ${it.isPenalty}`
     ).join('\n')+'\n';
   updateStats();
@@ -141,7 +141,7 @@ $('import').onclick=()=>{
     const setF=(o,k,v)=>{
       if(k==='name')o.name=v;
       else if(k==='weight')o.weight=Number(v);
-      else if(k==='stock')o.stock=v.trim()==='∞'?Infinity:Number(v);
+      else if(k==='stock')o.stock=v.trim()==='-1'?-1:Number(v);
       else if(k==='isPenalty')o.isPenalty=/^(true|1|yes)$/i.test(v);
     };
     for(let raw of $('yaml').value.split(/\r?\n/)){
