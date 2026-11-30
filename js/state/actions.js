@@ -61,7 +61,7 @@ const Actions={
     const deadline=performance.now()+ms;
     host._countTimer=setInterval(()=>{
       if(host.phase!=='focus'){ clearInterval(host._countTimer); return; }
-      void deadline;   // 倒计时仍生效（用于自动撕开），但不再显示文字
+      void deadline;   // 倒计时仍生效（用于自动撕开），无提示文字
     },250);
     host._tearTimer=setTimeout(()=>{
       clearInterval(host._countTimer);
@@ -177,6 +177,7 @@ const Actions={
     host.machine.transition('rain');
     SFX.stopAll();
     SFX.setAmbientGain(1);
+    SFX.setAmbientDark(false);   // 清除上一局 penalty 的小调音阶残留
     host.switchCount=0;
     // 必须同时清 3D 场景的计数，否则「切换保底」会跨局累积
     // → 第二局起无论是否切换都排除惩罚项，概率模型被静默改写
