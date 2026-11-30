@@ -13,11 +13,23 @@ import { $ } from './state/dom.js?v=100';
 import { Actions } from './state/actions.js?v=100';
 
 const App={
-  phase:'rain',prize:null,switchCount:0,banPenalty:false,
+  phase:'rain',prize:null,switchCount:0,banPenalty:false,skipVideo:false,
   rain:null,letter:null,machine:null,
 
   init(){
     Config.load();                          // 异步加载，tear 时 await
+    // 恢复上次设置（localStorage 在 minis:// 下可用；不可用则静默忽略）
+    try{
+      const s=JSON.parse(localStorage.getItem('rainSettings')||'{}');
+      this.banPenalty=!!s.banPenalty;
+      this.skipVideo=!!s.skipVideo;
+      if(s.muted!==undefined){
+        $('soundToggle').checked=!s.muted;
+        SFX.setMuted(!!s.muted);
+      }
+      $('banPenaltyToggle').checked=this.banPenalty;
+      $('skipVideoToggle').checked=this.skipVideo;
+    }catch(e){}
     this.rain=new RainScene3D($('rainGL'));
     this.letter=new CorridorScene($('letterGL'));
     this.machine=new Machine(this);
@@ -61,6 +73,19 @@ const App={
       SFX.setMuted(!$('soundToggle').checked);
       if(SFX.muted()) SFX.stopAmbient();
       else this.syncAmbient();
+      this.saveSettings();
+    });
+    // 禁用惩罚奖：整局排除惩罚项（与「切换后门」语义一致）
+    $('banPenaltyToggle').addEventListener('change',()=>{
+      SFX.click();
+      this.banPenalty=$('banPenaltyToggle').checked;
+      this.saveSettings();
+    });
+    // 跳过视频动画：撕开后直接进走廊（仍会定奖）
+    $('skipVideoToggle').addEventListener('change',()=>{
+      SFX.click();
+      this.skipVideo=$('skipVideoToggle').checked;
+      this.saveSettings();
     });
     // resize 合并到一帧执行（连续 resize 事件会重建多次）
     let resizeRaf=0;
@@ -126,6 +151,17 @@ const App={
   /** 撕开（动作层入口，供状态机超时调用）
       opts.auto=true 表示「用户没主动确认就被自动撕开」→ 排除惩罚项 */
   tear(opts){ return Actions.tear(this,opts||{}); },
+
+  /** 持久化设置到 localStorage（minis:// 下不可用时静默忽略） */
+  saveSettings(){
+    try{
+      localStorage.setItem('rainSettings',JSON.stringify({
+        muted:SFX.muted(),
+        banPenalty:this.banPenalty,
+        skipVideo:this.skipVideo
+      }));
+    }catch(e){}
+  },
 
   /** 统一 ambient 策略（单点真相）
       规则：video 阶段原声独占 → 不起 ambient（铺乐会盖住本就很轻的原声）；
