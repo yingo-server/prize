@@ -66,7 +66,7 @@ export class MockAudioContext {
 /* ---------- Mock XMLHttpRequest ---------- */
 export class MockXHR {
   static mode = 'ok';             // ok | error | hang | badjson | empty
-  static payload = { 奖品: [] };
+  static payload = 'prizes: []';  // YAML 文本
   static instances = [];
   constructor() { MockXHR.instances.push(this); this.timeout = 0; this.onload = null; this.ontimeout = null; this.onerror = null; this.onabort = null; this.responseText = ''; this.status = 200; }
   open(m, u, a) { this.method = m; this.url = u; this.async = a; }
@@ -80,9 +80,9 @@ export class MockXHR {
       return;
     }
     if (mode === 'error') { setTimeout(() => { if (this.onerror) this.onerror(); }, 1); return; }
-    if (mode === 'badjson') { setTimeout(() => { this.responseText = '{oops'; if (this.onload) this.onload(); }, 1); return; }
-    if (mode === 'empty') { setTimeout(() => { this.responseText = '{}'; if (this.onload) this.onload(); }, 1); return; }
-    setTimeout(() => { this.responseText = JSON.stringify(MockXHR.payload); if (this.onload) this.onload(); }, 1);
+    if (mode === 'badjson') { setTimeout(() => { this.responseText = 'prizes:\n  - bad: [yaml'; if (this.onload) this.onload(); }, 1); return; }
+    if (mode === 'empty') { setTimeout(() => { this.responseText = ''; if (this.onload) this.onload(); }, 1); return; }
+    setTimeout(() => { this.responseText = MockXHR.payload; if (this.onload) this.onload(); }, 1);
   }
 }
 
@@ -170,7 +170,12 @@ export function installBrowserMocks(opts = {}) {
   globalThis.addEventListener = globalThis.addEventListener || (() => {});
   globalThis.removeEventListener = globalThis.removeEventListener || (() => {});
   if (!globalThis.performance) globalThis.performance = { now: () => Date.now() };
-  if (opts.prizes) MockXHR.payload = { 奖品: opts.prizes };
+  if (opts.prizes) {
+    // 把奖品数组转成 YAML 文本（MockXHR 现在返回 YAML）
+    MockXHR.payload='prizes:\n'+opts.prizes.map(p=>
+      `  - name: ${p.name}\n    weight: ${p.weight}\n    stock: ${p.stock!==undefined?p.stock:999}\n    isPenalty: ${!!p.isPenalty}`
+    ).join('\n')+'\n';
+  }
   return { document: doc, MockXHR };
 }
 
