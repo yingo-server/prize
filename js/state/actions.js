@@ -25,7 +25,6 @@ const Actions={
       // 点空白：只提示，不重置倒计时（否则用户可无限拖延），
       // 也不伪装成「已切换」（否则文案是假承诺）
       if(host.phase==='focus'){
-        $('rainHint').textContent='点其他红包切换';
         SFX.click();          // 给可感知反馈，否则用户以为「点了没反应」
       }
       return;
@@ -38,7 +37,6 @@ const Actions={
     host._lastPickAt=now;
     if(result==='switch'){
       SFX.whoosh();
-      $('rainHint').textContent='已切换 · 点它拆开';
       // 用户已主动切换 → 取消自动撕开，由用户自己确认（用户表达了「我在挑」）
       Actions.armTearTimer(0,host);
     }else if(result==='picked'){
@@ -47,7 +45,6 @@ const Actions={
       // focus 态返回 'new' = picked 因 resize 丢失的幽灵态：
       // 视觉上切换了红包 → 必须伴随后门计数，否则用户以为切换了却仍可能中惩罚
       SFX.whoosh();
-      $('rainHint').textContent='已切换 · 点它拆开';
       host.rain.switchCount=(host.rain.switchCount||0)+1;
       Actions.armTearTimer(0,host);
     }
@@ -62,11 +59,9 @@ const Actions={
     host._tearTimer=null;host._countTimer=null;
     if(!ms) return;
     const deadline=performance.now()+ms;
-    const hint=$('rainHint');
     host._countTimer=setInterval(()=>{
       if(host.phase!=='focus'){ clearInterval(host._countTimer); return; }
-      const s=Math.max(0,Math.ceil((deadline-performance.now())/1000));
-      hint.textContent=`再点一下拆开 · ${s}s`;
+      void deadline;   // 倒计时仍生效（用于自动撕开），但不再显示文字
     },250);
     host._tearTimer=setTimeout(()=>{
       clearInterval(host._countTimer);
@@ -89,7 +84,6 @@ const Actions={
     clearTimeout(host._tearTimer);
     clearInterval(host._countTimer);
     host.machine.transition('tearing');
-    $('rainHint').textContent='';
     SFX.pop();
 
     // ① 手势内同步解锁视频（必须在此处做：这是用户真正交互的时刻，
@@ -167,12 +161,8 @@ const Actions={
     if(host.phase==='letter') Actions.restart(host);
     else if(host.phase==='walk'){
       clearTimeout(host._hintTimer);
-      $('letterHint').textContent='请稍候…';
       // 阶段守卫：只在仍在 walk 时清空。
       // 否则走廊在 800ms 内走完时，旧定时器会把 letter 阶段的「恭喜」文案抹掉
-      host._hintTimer=setTimeout(()=>{
-        if(host.phase==='walk') $('letterHint').textContent='';
-      },800);
     }
   },
   restart(host){
@@ -206,7 +196,6 @@ const Actions={
     $('rainVideoStage').style.display='none';
     $('rainVideoStage').style.opacity='1';
     $('rainGL').style.display='';
-    $('rainHint').textContent='点红包';
   },
   /** walk 完成回调 + 兜底 */
   waitWalkDone(host){
