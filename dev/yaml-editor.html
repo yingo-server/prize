@@ -71,6 +71,17 @@ let items=[
 ];
 const $=id=>document.getElementById(id);
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+/* stock 唯一规范化入口：'-1'/'-1'/-1 → 数字 -1；其他 → 非负整数。
+   之前各分支手写比较导致字符串 '-1' 混进 items（严格相等失败 → NaN 份额）。 */
+function normStock(v){
+  if(v===-1||v==='-1') return -1;
+  const n=parseInt(v,10);
+  return Number.isFinite(n)&&n>0?n:0;
+}
+function normWeight(v){
+  const n=parseFloat(v);
+  return Number.isFinite(n)&&n>0?n:0;
+}
 
 function render(){
   $('rows').innerHTML=items.map((it,i)=>`
@@ -87,8 +98,14 @@ function render(){
     const i=+e.target.dataset.i,k=e.target.dataset.k;
     if(k===undefined)return;
     if(k==='isPenalty')items[i].isPenalty=e.target.checked;
-    else if(k==='stock')items[i].stock=e.target.value.trim()==='-1'?-1:Math.max(0,parseInt(e.target.value)||0);
-    else if(k==='weight')items[i].weight=Math.max(0,parseFloat(e.target.value)||0);
+    else if(k==='stock'){
+      items[i].stock=normStock(e.target.value);
+      /* 铁证日志：确认赋值类型（排查后删除） */
+      (window.__assign=window.__assign||[]).push({
+        raw:e.target.value,assigned:items[i].stock,
+        type:typeof items[i].stock,idx:i});
+    }
+    else if(k==='weight')items[i].weight=normWeight(e.target.value);
     else items[i].name=e.target.value;
     updateStats();
   };
@@ -100,26 +117,51 @@ function render(){
   };
   updateStats();
 }
-function valid(){ return items.filter(it=>it.name&&it.name.trim()&&it.weight>0&&it.stock>0); }
+function valid(){
+  const r=items.filter(it=>{
+    const ok=it.name&&it.name.trim()&&it.weight>0&&(it.stock>0||it.stock===-1);
+    if(!ok)(window.__reject=window.__reject||[]).push({name:it.name,stock:it.stock,st:typeof it.stock,w:it.weight,wt:typeof it.weight});
+    return ok;
+  });
+  return r;
+}
 function updateStats(){
   const pool=valid();
-  const shares=pool.map(it=>({it,share:it.weight*it.stock}));
-  const total=shares.reduce((s,x)=>s+x.share,0);
-  $('total').textContent=`有效奖品 ${pool.length} 项 · 总份额 ${total.toLocaleString()}`;
-  // 色板
+  const inf=pool.filter(it=>it.stock===-1);
+  let shares,total;
+  if(inf.length){
+    shares=inf.map(it=>({it:it,share:it.weight}));
+    total=0;
+    for(let i=0;i<shares.length;i++) total=total+shares[i].share;
+  }else{
+    shares=pool.map(it=>({it:it,share:it.weight*it.stock}));
+    total=0;
+    for(let i=0;i<shares.length;i++) total=total+shares[i].share;
+  }
+  const parts=[];
+  for(let i=0;i<shares.length;i++){
+    parts.push(shares[i].it.name.slice(0,4)+':'+(total>0?(shares[i].share/total*100).toFixed(2):'?')+'%');
+  }
+  $('total').textContent='pool='+pool.length+' inf='+inf.length+' total='+total+' | '+parts.join(' ');
   const colors=['#8a5a30','#6a8a30','#3a6a8a','#8a3a5a','#6a5a8a','#8a7a30','#3a8a6a'];
-  $('bar').innerHTML=total?shares.map((x,i)=>
-    `<span style="width:${(x.share/total*100)}%;background:${colors[i%colors.length]}"></span>`).join(''):'';
-  $('probs').innerHTML=total?shares.map(x=>{
-    const p=(x.share/total*100).toFixed(x.share/total<0.01?3:2);
-    return `<span class="${x.it.isPenalty?'pen-name':'pname'}">${esc(x.it.name)} ${p}%</span>`;
-  }).join(' · '):'<span style="color:#7a6a50">（无有效奖品）</span>';
+  let bar='';
+  for(let i=0;i<shares.length;i++){
+    if(total>0) bar+='<span style="width:'+(shares[i].share/total*100)+'%;background:'+colors[i%colors.length]+'"></span>';
+  }
+  $('bar').innerHTML=bar;
+  let ps='';
+  for(let i=0;i<shares.length;i++){
+    const cls=shares[i].it.isPenalty?'pen-name':'pname';
+    const p=total>0?(shares[i].share/total*100).toFixed(2):'?';
+    ps+='<span class="'+cls+'">'+esc(shares[i].it.name)+' '+p+'%</span> ';
+  }
+  $('probs').innerHTML=total>0?ps:'(none)';
 }
 $('add').onclick=()=>{items.push({name:'新奖品',weight:10,stock:10,isPenalty:false});render();};
 $('export').onclick=()=>{
   $('err').textContent='';
   const pool=valid();
-  if(!pool.length){$('err').textContent='没有有效奖品（需要名称、权重>0、库存>0）';return;}
+  if(!pool.length){$('err').textContent='没有有效奖品（需要名称、权重>0、库存>0 或 -1）';return;}
   $('yaml').value=
     '# 红包雨奖品名单（由生成器导出）\n'+
     '# 份额 = weight × stock；抽中扣 1 库存；stock: -1 = 无限库存\n'+
@@ -140,8 +182,8 @@ $('import').onclick=()=>{
     let cur=null;
     const setF=(o,k,v)=>{
       if(k==='name')o.name=v;
-      else if(k==='weight')o.weight=Number(v);
-      else if(k==='stock')o.stock=v.trim()==='-1'?-1:Number(v);
+      else if(k==='weight')o.weight=normWeight(v);
+      else if(k==='stock')o.stock=normStock(v);
       else if(k==='isPenalty')o.isPenalty=/^(true|1|yes)$/i.test(v);
     };
     for(let raw of $('yaml').value.split(/\r?\n/)){
@@ -158,8 +200,8 @@ $('import').onclick=()=>{
     if(!ok.length)throw new Error('未解析出有效奖品');
     items=ok.map(p=>({
       name:p.name,
-      weight:Math.max(0.0001,p.weight||1),
-      stock:p.stock===undefined?999:p.stock,
+      weight:Math.max(0.0001,normWeight(p.weight)||1),
+      stock:p.stock===undefined?999:normStock(p.stock),
       isPenalty:!!p.isPenalty
     }));
     render();
