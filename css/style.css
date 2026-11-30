@@ -61,13 +61,7 @@ body{
 
 /* ---------- 3D 红包雨 ---------- */
 #rainGL{position:fixed;inset:0;z-index:10;display:block;touch-action:none;cursor:pointer}
-.rain-hint{
-  /* safe-area：刘海屏/手势条设备上 bottom:24px 会被系统栏遮挡 */
-  position:fixed;bottom:calc(24px + env(safe-area-inset-bottom,0px));left:0;right:0;z-index:60;
-  text-align:center;color:rgba(255,230,200,.6);font-size:13px;pointer-events:none;
-  letter-spacing:1px;
-  text-shadow:0 1px 6px rgba(0,0,0,.8);
-}
+
 
 /* ---------- 视频过渡 ---------- */
 /* 舞台层必须透明：黑底会在视频/走廊淡入期间盖住下层 → 视觉上的黑屏闪现 */
@@ -82,22 +76,11 @@ body{
 /* 走廊层同理：transition:none 保证不会停在半透明中间态（后台标签过渡会暂停） */
 #rainLetterStage{position:fixed;inset:0;z-index:53;display:none;background:transparent;cursor:pointer;transition:none}
 #letterGL{position:absolute;inset:0;width:100%;height:100%;touch-action:none;opacity:1;transition:none}
-.letter-hint{
-  position:absolute;bottom:calc(60px + env(safe-area-inset-bottom,0px));left:0;right:0;z-index:2;
-  text-align:center;color:rgba(255,240,210,.75);font-size:14px;pointer-events:none;
-  text-shadow:0 1px 4px rgba(0,0,0,.8);
-}
+
 
 /* ---------- Snackbar ---------- */
-.snackbar{
-  position:fixed;left:50%;bottom:calc(28px + env(safe-area-inset-bottom,0px));transform:translate(-50%,16px);
-  background:#323232;color:#fff;padding:14px 22px;border-radius:4px;
-  font-size:14px;box-shadow:var(--e3);
-  opacity:0;pointer-events:none;
-  transition:opacity .22s var(--ease),transform .22s var(--ease);
-  z-index:70;max-width:calc(100vw - 32px);text-align:center;
-}
-.snackbar.show{opacity:1;transform:translate(-50%,0)}
+
+
 
 @media(max-width:360px){
   .seal-main{font-size:30px}
@@ -126,18 +109,7 @@ body{
 .switch input:focus-visible + .track{box-shadow:0 0 0 3px rgba(255,210,127,.45)}
 
 /* ---------- 横屏提示（视频为 1280x720 横屏素材） ---------- */
-#rotateTip{
-  position:absolute;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));
-  transform:translateX(-50%);
-  display:flex;align-items:center;gap:6px;
-  padding:8px 14px;border:none;border-radius:999px;
-  background:rgba(20,12,6,.62);color:rgba(255,240,220,.88);
-  font-size:13px;letter-spacing:.5px;font-family:inherit;
-  cursor:pointer;backdrop-filter:blur(6px);
-  -webkit-backdrop-filter:blur(6px);
-  transition:opacity .25s var(--ease);
-  z-index:2;
-}
-#rotateTip .ic{width:16px;height:16px;flex:none}
-#rotateTip:active{background:rgba(20,12,6,.8)}
-#rotateTip.hidden{opacity:0;pointer-events:none}
+
+
+
+
