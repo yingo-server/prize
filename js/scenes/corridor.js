@@ -2,6 +2,7 @@
    木质地板 + 暗纹墙纸 + 天花板 + 壁灯 + 尽头台座与邀请函
    相机匀加速→匀速→匀减速推进；射灯物理照亮邀请函 */
 import * as THREE from '../three.module.js';
+import { texFromCanvas, precompile } from '../core/texture-cache.js';
 
 class CorridorScene{
   constructor(canvas){
@@ -44,18 +45,20 @@ class CorridorScene{
 
   _build(){
     /* ----- 材质纹理 ----- */
-    const floorTex=this._wood();
-    floorTex.wrapS=floorTex.wrapT=THREE.RepeatWrapping;
-    floorTex.repeat.set(1,12);
-    const wallTex=this._wallpaper();
-    wallTex.wrapS=wallTex.wrapT=THREE.RepeatWrapping;
-    wallTex.repeat.set(4,2);
-    const ceilTex=this._ceiling();
+    /* 贴图预编译：木纹/墙纸/天花板按 tier 各烘一份并缓存。
+       切换 tier 只换 map，不重画 canvas（省掉每局的纹理生成开销）。
+       各向异性 8 + mipmap：大掠射角的墙/地不再糊成一片。 */
+    const tier=this.certTier||'normal';
+    this._texTier=tier;
+    const floorTex=this._texFloor(tier);
+    const wallTex=this._texWall(tier);
+    const ceilTex=this._texCeil(tier);
 
     /* ----- 地板 ----- */
+    this._floorMat=new THREE.MeshStandardMaterial({map:floorTex,color:0xffffff,roughness:0.55,metalness:0.05});
     this.floor=new THREE.Mesh(
       new THREE.PlaneGeometry(this.W,this.LEN),
-      new THREE.MeshStandardMaterial({map:floorTex,color:0xffffff,roughness:0.55,metalness:0.05})
+      this._floorMat
     );
     this.floor.rotation.x=-Math.PI/2;
     this.floor.position.set(0,0,-this.LEN/2+2);
@@ -63,16 +66,18 @@ class CorridorScene{
     this.scene.add(this.floor);
 
     /* ----- 天花板 ----- */
+    this._ceilMat=new THREE.MeshStandardMaterial({map:ceilTex,roughness:0.9,color:0xffffff});
     this.ceil=new THREE.Mesh(
       new THREE.PlaneGeometry(this.W,this.LEN),
-      new THREE.MeshStandardMaterial({map:ceilTex,roughness:0.9,color:0xffffff})
+      this._ceilMat
     );
     this.ceil.rotation.x=Math.PI/2;
     this.ceil.position.set(0,this.H,-this.LEN/2+2);
     this.scene.add(this.ceil);
 
     /* ----- 左右墙（墙纸） ----- */
-    const wallMat=new THREE.MeshStandardMaterial({map:wallTex,roughness:0.92,metalness:0,color:0xffffff});
+    this._wallMat=new THREE.MeshStandardMaterial({map:wallTex,roughness:0.92,metalness:0,color:0xffffff});
+    const wallMat=this._wallMat;
     const left=new THREE.Mesh(new THREE.PlaneGeometry(this.LEN,this.H),wallMat);
     left.rotation.y=Math.PI/2;
     left.position.set(-this.W/2,this.H/2,-this.LEN/2+2);
@@ -195,6 +200,43 @@ class CorridorScene{
     this.scene.add(this.keyLight);
     this.scene.add(this.keyLight.target);
 
+    /* ----- 恐怖装饰层（仅 penalty 档显示） -----
+       血泪：墙上贴半透明血泪贴片；血印：地板上贴血迹贴片。
+       不用贴图是因为 512² 贴图铺在 120 单位墙上会被 mipmap 压平，
+       独立贴片不受此限，且可精确控制位置/大小/透明度。 */
+    this.horrorDecals=[];
+    // 血泪贴片（左右墙交替）
+    const tearTex=this._makeTearTexture();
+    const tearGeo=new THREE.PlaneGeometry(1.0,2.0);   // 0.6x1.2 → 1.0x2.0 加大
+    for(let i=0;i<10;i++){
+      const z=-(12+i*10)*1;   // 沿走廊分布
+      const side=i%2===0?-1:1;
+      const m=new THREE.Mesh(tearGeo,new THREE.MeshBasicMaterial({
+        map:tearTex,transparent:true,opacity:0.95,depthWrite:false,
+        side:THREE.DoubleSide
+      }));
+      m.position.set(side*(this.W/2-0.02),1.6,z);
+      m.rotation.y=side>0?-Math.PI/2:Math.PI/2;
+      m.visible=false;   // 默认隐藏，penalty 时显示
+      this.scene.add(m);
+      this.horrorDecals.push(m);
+    }
+    // 血印贴片（地板）
+    const bloodTex=this._makeBloodTexture();
+    const bloodGeo=new THREE.PlaneGeometry(1.2,2.0);
+    for(let i=0;i<8;i++){
+      const z=-(15+i*12);
+      const m=new THREE.Mesh(bloodGeo,new THREE.MeshBasicMaterial({
+        map:bloodTex,transparent:true,opacity:0.7,depthWrite:false
+      }));
+      m.rotation.x=-Math.PI/2;
+      m.position.set((Math.random()-0.5)*1.2,0.02,z);
+      m.rotation.z=Math.random()*Math.PI;
+      m.visible=false;
+      this.scene.add(m);
+      this.horrorDecals.push(m);
+    }
+
     /* ----- 尽头台座（木质基座+大理石台面） ----- */
     const pedMat=new THREE.MeshStandardMaterial({color:0x3a2818,roughness:0.65});
     const pedestal=new THREE.Mesh(new THREE.BoxGeometry(1.1,1.0,0.7),pedMat);
@@ -265,63 +307,193 @@ class CorridorScene{
     ],false,'catmullrom',0.5);
   }
 
-  _wood(){
-    const c=document.createElement('canvas');c.width=512;c.height=512;
-    const x=c.getContext('2d');
-    // 反照率要够高（物理光照下 #4a2f18 × 低光 = 纯黑），
-    // 但也不能过亮 —— 过亮会变成「灯通明的酒店走廊」，失去暗纹走廊的氛围。
-    // 现在照明由光池承担，材质可以回调到中间值。
-    x.fillStyle='#6f4726';x.fillRect(0,0,512,512);
-    for(let i=0;i<8;i++){        // 横向板条（沿走廊方向）
-      const py=i*64,shade=0.86+((i*53)%9)/60;
-      x.fillStyle=`rgb(${111*shade|0},${71*shade|0},${38*shade|0})`;
-      x.fillRect(0,py,512,62);
-      x.fillStyle='rgba(0,0,0,0.5)';x.fillRect(0,py+62,512,2);
-      x.strokeStyle='rgba(140,95,48,0.25)';
-      for(let k=0;k<4;k++){
-        x.beginPath();
-        const by=py+8+k*14+Math.random()*6;
-        x.moveTo(0,by);
-        for(let xx=0;xx<=512;xx+=32) x.lineTo(xx,by+Math.sin(xx*0.015+k)*2.5);
-        x.lineWidth=1+Math.random();x.stroke();
+  /* ============================================================
+     纹理生成器（全部走 texFromCanvas 预编译缓存）
+     key 含 tier，切换 tier 只换 map，不重画 canvas。
+     恐怖档（penalty）：血泪墙纸 + 血印地板 + 污渍天花板。
+     ============================================================ */
+  _texFloor(tier){
+    return texFromCanvas(THREE,`floor:${tier}`,512,512,(x,w,h)=>{
+      const horror=tier==='penalty';
+      const base=horror?'#4a3220':'#6f4726';
+      x.fillStyle=base;x.fillRect(0,0,w,h);
+      for(let i=0;i<8;i++){
+        const py=i*64,shade=0.86+((i*53)%9)/60;
+        const R=horror?74:111, G=horror?47:71, B=horror?28:38;
+        x.fillStyle=`rgb(${R*shade|0},${G*shade|0},${B*shade|0})`;
+        x.fillRect(0,py,w,62);
+        x.fillStyle='rgba(0,0,0,0.5)';x.fillRect(0,py+62,w,2);
+        x.strokeStyle=horror?'rgba(90,40,20,0.25)':'rgba(140,95,48,0.25)';
+        for(let k=0;k<4;k++){
+          x.beginPath();
+          const by=py+8+k*14+Math.random()*6;
+          x.moveTo(0,by);
+          for(let xx=0;xx<=w;xx+=32) x.lineTo(xx,by+Math.sin(xx*0.015+k)*2.5);
+          x.lineWidth=1+Math.random();x.stroke();
+        }
       }
-    }
+      if(horror){
+        /* 血印：拖行的血迹 + 泼溅，沿走廊方向延伸 */
+        const blood=(bx,by,r)=>{
+          const g=x.createRadialGradient(bx,by,0,bx,by,r);
+          g.addColorStop(0,'rgba(120,8,8,0.92)');
+          g.addColorStop(0.5,'rgba(90,4,4,0.6)');
+          g.addColorStop(1,'rgba(60,2,2,0)');
+          x.fillStyle=g;
+          x.beginPath();x.arc(bx,by,r,0,Math.PI*2);x.fill();
+        };
+        // 主血迹（斜向拖行）
+        for(let i=0;i<9;i++){
+          const t=i/8;
+          const bx=60+t*380+(Math.random()-0.5)*22;
+          const by=40+t*430+(Math.random()-0.5)*18;
+          blood(bx,by,26-14*t);
+        }
+        // 泼溅点
+        for(let i=0;i<40;i++){
+          x.fillStyle=`rgba(${110+Math.random()*30|0},${4+Math.random()*8|0},${4+Math.random()*8|0},${0.4+Math.random()*0.5})`;
+          const r=1+Math.random()*3.2;
+          x.beginPath();x.arc(Math.random()*w,Math.random()*h,r,0,Math.PI*2);x.fill();
+        }
+      }
+    },{repeat:[1,12],aniso:8});
+  }
+  _texWall(tier){
+    return texFromCanvas(THREE,`wall:${tier}`,512,512,(x,w,h)=>{
+      const horror=tier==='penalty';
+      x.fillStyle=horror?'#6a4a3a':'#7d6650';x.fillRect(0,0,w,h);
+      // 竖细条纹（墙纸质感）
+      x.fillStyle='rgba(0,0,0,0.16)';
+      for(let i=0;i<16;i++) x.fillRect(i*32,0,10,h);
+      if(!horror){
+        // 普通：大马士革暗纹（比底色暗才看得见）
+        x.strokeStyle='rgba(40,28,18,0.55)';x.lineWidth=1.5;
+        for(let gy=0;gy<8;gy++)for(let gx=0;gx<8;gx++){
+          const cx=gx*64+32,cy=gy*64+32;
+          x.beginPath();
+          x.moveTo(cx,cy-22);x.quadraticCurveTo(cx+16,cy,cx,cy+22);
+          x.quadraticCurveTo(cx-16,cy,cx,cy-22);x.stroke();
+          x.beginPath();x.arc(cx,cy,5,0,Math.PI*2);x.stroke();
+        }
+      }else{
+        /* 血泪墙纸：一双双流泪的眼睛 + 向下拖出的血痕。
+           512² 贴图铺在长墙上，每只眼要画得够大才不至于被 mip 压平。 */
+        // 暗底纸纹
+        for(let i=0;i<2400;i++){
+          x.fillStyle=`rgba(0,0,0,${Math.random()*0.06})`;
+          x.fillRect(Math.random()*w,Math.random()*h,1+Math.random()*2,1+Math.random()*2);
+        }
+        const eye=(cx,cy,s)=>{
+          x.save();x.translate(cx,cy);x.scale(s,s);
+          // 血泪（从眼眶下缘拖出）
+          const tg=x.createLinearGradient(0,0,0,44);
+          tg.addColorStop(0,'rgba(168,14,14,0.95)');
+          tg.addColorStop(0.5,'rgba(132,8,8,0.6)');
+          tg.addColorStop(1,'rgba(96,4,4,0)');
+          x.fillStyle=tg;
+          x.beginPath();x.moveTo(-3.2,0);x.lineTo(3.2,0);
+          x.lineTo(1.4,44);x.lineTo(-1.2,44);x.closePath();x.fill();
+          // 泪滴
+          x.fillStyle='rgba(170,20,20,0.92)';
+          x.beginPath();x.ellipse(0,40,2.4,4.4,0,0,Math.PI*2);x.fill();
+          // 眼眶（杏仁形）
+          x.strokeStyle='rgba(18,9,5,0.95)';x.lineWidth=2.4;
+          x.beginPath();
+          x.moveTo(-13,0);x.quadraticCurveTo(0,-9.5,13,0);
+          x.quadraticCurveTo(0,8.5,-13,0);x.stroke();
+          // 瞳孔（带血瞳高光）
+          x.fillStyle='rgba(10,5,3,0.97)';
+          x.beginPath();x.arc(0,0,4.6,0,Math.PI*2);x.fill();
+          x.fillStyle='rgba(205,40,40,0.8)';
+          x.beginPath();x.arc(0,0,2.1,0,Math.PI*2);x.fill();
+          x.restore();
+        };
+        // 2x2 大间距排布，每只眼占约 1/4 贴图
+        for(let gy=0;gy<2;gy++)for(let gx=0;gx<2;gx++){
+          eye(gx*256+130,gy*256+120,4.2);
+        }
+        // 底部渗血
+        const bg=x.createLinearGradient(0,h*0.6,0,h);
+        bg.addColorStop(0,'rgba(80,6,6,0)');
+        bg.addColorStop(1,'rgba(80,6,6,0.4)');
+        x.fillStyle=bg;x.fillRect(0,h*0.6,w,h*0.4);
+      }
+    },{repeat:[4,2],aniso:8});
+  }
+  _texCeil(tier){
+    return texFromCanvas(THREE,`ceil:${tier}`,128,128,(x,w,h)=>{
+      x.fillStyle=tier==='penalty'?'#3a2a22':'#6b6259';x.fillRect(0,0,w,h);
+      x.strokeStyle='rgba(0,0,0,0.3)';
+      for(let i=0;i<4;i++) x.strokeRect(i*32+1,1,30,h-2);
+      if(tier==='penalty'){
+        // 污渍/霉斑
+        for(let i=0;i<26;i++){
+          x.fillStyle=`rgba(${30+Math.random()*20|0},${10+Math.random()*12|0},${8+Math.random()*10|0},${0.15+Math.random()*0.3})`;
+          x.beginPath();x.arc(Math.random()*w,Math.random()*h,3+Math.random()*9,0,Math.PI*2);x.fill();
+        }
+      }
+    },{aniso:4});
+  }
+  /* 血泪纹理：杏仁眼 + 向下拖出的血痕（透明背景 PNG 风格） */
+  _makeTearTexture(){
+    const c=document.createElement('canvas');c.width=128;c.height=256;
+    const x=c.getContext('2d');
+    // 血痕（从上往下）
+    const g=x.createLinearGradient(64,40,64,240);
+    g.addColorStop(0,'rgba(160,10,10,0.95)');
+    g.addColorStop(0.4,'rgba(130,6,6,0.7)');
+    g.addColorStop(1,'rgba(90,3,3,0)');
+    x.fillStyle=g;
+    x.beginPath();x.moveTo(54,60);x.lineTo(74,60);
+    x.lineTo(68,240);x.lineTo(58,240);x.closePath();x.fill();
+    // 眼眶
+    x.strokeStyle='rgba(10,4,2,1)';x.lineWidth=6;
+    x.beginPath();
+    x.moveTo(28,50);x.quadraticCurveTo(64,22,100,50);
+    x.quadraticCurveTo(64,78,28,50);x.stroke();
+    // 瞳孔
+    x.fillStyle='rgba(8,3,1,0.98)';
+    x.beginPath();x.arc(64,50,16,0,Math.PI*2);x.fill();
+    x.fillStyle='rgba(200,30,30,0.85)';
+    x.beginPath();x.arc(64,50,7,0,Math.PI*2);x.fill();
     const t=new THREE.CanvasTexture(c);
-    t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;
+    t.colorSpace=THREE.SRGBColorSpace;
     return t;
   }
-  /* 墙纸：暗纹大马士革风（菱形 + 暗点），必须比底色暗才看得见 */
-  _wallpaper(){
-    const c=document.createElement('canvas');c.width=256;c.height=256;
+  /* 血印纹理：泼溅血迹（透明背景） */
+  _makeBloodTexture(){
+    const c=document.createElement('canvas');c.width=128;c.height=128;
     const x=c.getContext('2d');
-    x.fillStyle='#7d6650';x.fillRect(0,0,256,256);
-    // 暗纹大马士革风菱形花纹 —— 比底色暗，才看得见
-    x.strokeStyle='rgba(40,28,18,0.55)';x.lineWidth=1.5;
-    for(let gy=0;gy<4;gy++)for(let gx=0;gx<4;gx++){
-      const cx=gx*64+32,cy=gy*64+32;
-      x.beginPath();
-      x.moveTo(cx,cy-22);x.quadraticCurveTo(cx+16,cy,cx,cy+22);
-      x.quadraticCurveTo(cx-16,cy,cx,cy-22);x.stroke();
-      x.beginPath();x.arc(cx,cy,5,0,Math.PI*2);x.stroke();
+    const g=x.createRadialGradient(64,64,0,64,64,60);
+    g.addColorStop(0,'rgba(140,8,8,0.95)');
+    g.addColorStop(0.5,'rgba(100,4,4,0.6)');
+    g.addColorStop(1,'rgba(70,2,2,0)');
+    x.fillStyle=g;
+    x.beginPath();x.arc(64,64,60,0,Math.PI*2);x.fill();
+    // 泼溅点
+    for(let i=0;i<20;i++){
+      x.fillStyle=`rgba(${120+Math.random()*40|0},${4+Math.random()*10|0},${4+Math.random()*10|0},${0.5+Math.random()*0.4})`;
+      const r=2+Math.random()*5;
+      const a=Math.random()*Math.PI*2, d=30+Math.random()*30;
+      x.beginPath();x.arc(64+Math.cos(a)*d,64+Math.sin(a)*d,r,0,Math.PI*2);x.fill();
     }
-    // 竖细条纹
-    x.fillStyle='rgba(0,0,0,0.16)';
-    for(let i=0;i<8;i++) x.fillRect(i*32,0,10,256);
     const t=new THREE.CanvasTexture(c);
     t.colorSpace=THREE.SRGBColorSpace;
     return t;
   }
 
-  /* 天花板：平板方格 */
-  _ceiling(){
-    const c=document.createElement('canvas');c.width=128;c.height=128;
-    const x=c.getContext('2d');
-    x.fillStyle='#6b6259';x.fillRect(0,0,128,128);
-    x.strokeStyle='rgba(0,0,0,0.3)';
-    for(let i=0;i<4;i++) x.strokeRect(i*32+1,1,30,126);
-    const t=new THREE.CanvasTexture(c);
-    t.colorSpace=THREE.SRGBColorSpace;
-    return t;
+  /** 预编译三档贴图（启动时或阶段切换前调用） */
+  precompileTextures(){
+    for(const tier of ['normal','premium','penalty']){
+      this._texFloor(tier);this._texWall(tier);this._texCeil(tier);
+    }
+  }
+  /** 切换 tier 时只换 map，不重画 canvas。
+      直接操作保存的材质引用（不用 traverse 猜几何类型 —— 地板与天花板同尺寸会误判）。 */
+  applyTierTextures(tier){
+    if(this._floorMat){ this._floorMat.map=this._texFloor(tier); this._floorMat.needsUpdate=true; }
+    if(this._wallMat){ this._wallMat.map=this._texWall(tier); this._wallMat.needsUpdate=true; }
+    if(this._ceilMat){ this._ceilMat.map=this._texCeil(tier); this._ceilMat.needsUpdate=true; }
   }
 
   _envelope(){
@@ -431,6 +603,9 @@ class CorridorScene{
   setPrize(name,emoji,tier){
     this.prizeName=name;this.prizeEmoji=emoji;
     this.certTier=tier||'normal';
+    // 切换 tier 时同步换贴图（血泪墙纸/血印地板/污渍天花板）
+    this._texTier=this.certTier;
+    this.applyTierTextures(this.certTier);
     // 证书编号与日期（正式感）
     const d=new Date();
     const pad=n=>String(n).padStart(2,'0');
@@ -455,10 +630,17 @@ class CorridorScene{
     // 壁灯罩色随 tier（每盏灯有独立材质克隆，逐个设置）
     this.lampColor=P2.lamp;
     this.lampEmissiveBase=P2.lampEI;
+    // 恐怖贴片（血泪/血印）只在 penalty 档显示
+    const isPenalty=this.certTier==='penalty';
+    for(const d of this.horrorDecals) d.visible=isPenalty;
     for(const L of this.lamps){
       L.lamp.material.color.set(P2.lamp);
       L.lamp.material.emissive.set(P2.lamp);
     }
+    // 点光源本身也转红（否则墙面被照成暖橙，盖过血红氛围）
+    if(this.pool) for(const p of this.pool) p.color.set(P2.lamp);
+    this.keyLight.color.set(P2.spot===0xd32029?0xff6a5a:0xffc890);
+    this.ambLight.color.set(this.certTier==='penalty'?0x2a0c0c:0x2a1c10);
   }
 
   /* ---- 对外控制 ---- */
