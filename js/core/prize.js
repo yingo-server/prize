@@ -22,8 +22,11 @@ const Prize={
   drawPenalty(){
     const p=Config.drawPenalty();
     if(p) return p;
-    // 惩罚库存也耗尽 → 仍然给出惩罚语义的兜底（调试工具不该「失效」）
-    return {name:'扣除 5 元权益',weight:1,stock:0,isPenalty:true,tier:'penalty'};
+    // 惩罚库存也耗尽 → 用配置里第一个惩罚项的名字做兜底（调试工具不该「失效」
+    // 也不该显示与配置无关的硬编码名）
+    const anyPenalty=Config.prizes.find(x=>x.isPenalty);
+    return {name:anyPenalty?anyPenalty.name:'扣除 5 元权益',
+      weight:1,stock:0,isPenalty:true,tier:'penalty'};
   }
 };
 export {Prize};
