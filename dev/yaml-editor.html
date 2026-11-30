@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>奖品配置生成器</title>
+<style>
+:root{--ease:cubic-bezier(.2,.8,.3,1)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:system-ui,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;
+  background:#14100b;color:#e8dcc8;padding:16px;max-width:680px;margin:0 auto}
+h1{font-size:19px;margin-bottom:4px;color:#ffd27f}
+.sub{font-size:12px;color:#9a8a70;margin-bottom:14px}
+.card{background:#1e1710;border:1px solid #3a2e1e;border-radius:10px;padding:12px;margin-bottom:12px}
+.row{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+.row input[type=text],.row input[type=number]{background:#0f0b07;border:1px solid #3a2e1e;
+  border-radius:6px;color:#e8dcc8;padding:8px 10px;font-size:14px;outline:none}
+.row input:focus{border-color:#b08d48}
+.f-name{flex:2;min-width:120px}
+.f-num{width:86px}
+.f-pen{display:flex;align-items:center;gap:5px;font-size:13px;color:#c9b896;cursor:pointer}
+.f-del{background:none;border:1px solid #5a3a2a;color:#e07a6a;border-radius:6px;
+  width:30px;height:32px;cursor:pointer;font-size:15px}
+.f-del:hover{background:#2a1710}
+.share{font-size:11px;color:#8a7a5e;min-width:88px;text-align:right}
+.total{font-size:13px;color:#ffd27f;margin:6px 0 10px}
+.bar{height:10px;border-radius:5px;overflow:hidden;display:flex;background:#0f0b07;margin-bottom:12px}
+.bar>span{height:100%}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button.act{background:#2a2013;border:1px solid #6a5432;color:#ffd27f;border-radius:8px;
+  padding:9px 16px;font-size:14px;cursor:pointer}
+button.act:hover{background:#3a2d1a}
+button.act.primary{background:#6a4a1a;border-color:#b08d48}
+textarea{width:100%;height:220px;background:#0f0b07;border:1px solid #3a2e1e;border-radius:8px;
+  color:#cfe3c8;padding:10px;font:12px/1.5 ui-monospace,monospace;resize:vertical;outline:none}
+.hint{font-size:11px;color:#7a6a50;margin-top:6px}
+.err{color:#ff8a7a;font-size:12px;margin-top:6px;white-space:pre-wrap}
+.prob{font-size:12px;color:#c9b896}
+.pname{color:#e8dcc8}
+.pen-name{color:#ff8a7a}
+</style>
+</head>
+<body>
+<h1>奖品配置生成器</h1>
+<div class="sub">编辑奖品名单 → 实时预览概率 → 复制 YAML 粘贴到 config.yaml</div>
+
+<div class="card" id="rows"></div>
+<div class="card">
+  <div class="total" id="total"></div>
+  <div class="bar" id="bar"></div>
+  <div class="prob" id="probs"></div>
+</div>
+<div class="card">
+  <div class="btns">
+    <button class="act" id="add">＋ 加一项</button>
+    <button class="act primary" id="export">生成 YAML</button>
+    <button class="act" id="import">导入 YAML</button>
+    <button class="act" id="copy">复制</button>
+  </div>
+  <div style="margin-top:10px"><textarea id="yaml" spellcheck="false" placeholder="点「生成 YAML」或在此粘贴现有配置后点「导入 YAML」"></textarea></div>
+  <div class="err" id="err"></div>
+  <div class="hint">份额 = weight × stock，概率 = 份额 / 总份额。stock: ∞ 表示无限库存。抽中一次 stock 减 1，减到 0 自动退出奖池。</div>
+</div>
+
+<script>
+let items=[
+  {name:'谢谢参与',weight:50,stock:999,isPenalty:false},
+  {name:'5 元现金红包',weight:25,stock:20,isPenalty:false},
+  {name:'10 元现金红包',weight:15,stock:10,isPenalty:false},
+  {name:'扣除 5 元权益',weight:10,stock:30,isPenalty:true},
+];
+const $=id=>document.getElementById(id);
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+
+function render(){
+  $('rows').innerHTML=items.map((it,i)=>`
+    <div class="row">
+      <input type="text" class="f-name" value="${esc(it.name)}" data-i="${i}" data-k="name" placeholder="名称">
+      <input type="number" class="f-num" value="${it.weight}" data-i="${i}" data-k="weight" step="0.1" min="0" placeholder="权重">
+      <input type="text" class="f-num" value="${it.stock===Infinity?'∞':it.stock}" data-i="${i}" data-k="stock" placeholder="库存">
+      <label class="f-pen"><input type="checkbox" data-i="${i}" data-k="isPenalty" ${it.isPenalty?'checked':''}>惩罚</label>
+      <span class="share" data-share="${i}"></span>
+      <button class="f-del" data-del="${i}" title="删除">×</button>
+    </div>`).join('');
+  // 事件委托
+  $('rows').oninput=e=>{
+    const i=+e.target.dataset.i,k=e.target.dataset.k;
+    if(k===undefined)return;
+    if(k==='isPenalty')items[i].isPenalty=e.target.checked;
+    else if(k==='stock')items[i].stock=e.target.value.trim()==='∞'?Infinity:Math.max(0,parseInt(e.target.value)||0);
+    else if(k==='weight')items[i].weight=Math.max(0,parseFloat(e.target.value)||0);
+    else items[i].name=e.target.value;
+    updateStats();
+  };
+  $('rows').onclick=e=>{
+    if(e.target.dataset.del!==undefined){
+      items.splice(+e.target.dataset.del,1);
+      render();
+    }
+  };
+  updateStats();
+}
+function valid(){ return items.filter(it=>it.name&&it.name.trim()&&it.weight>0&&it.stock>0); }
+function updateStats(){
+  const pool=valid();
+  const shares=pool.map(it=>({it,share:it.weight*it.stock}));
+  const total=shares.reduce((s,x)=>s+x.share,0);
+  $('total').textContent=`有效奖品 ${pool.length} 项 · 总份额 ${total.toLocaleString()}`;
+  // 色板
+  const colors=['#8a5a30','#6a8a30','#3a6a8a','#8a3a5a','#6a5a8a','#8a7a30','#3a8a6a'];
+  $('bar').innerHTML=total?shares.map((x,i)=>
+    `<span style="width:${(x.share/total*100)}%;background:${colors[i%colors.length]}"></span>`).join(''):'';
+  $('probs').innerHTML=total?shares.map(x=>{
+    const p=(x.share/total*100).toFixed(x.share/total<0.01?3:2);
+    return `<span class="${x.it.isPenalty?'pen-name':'pname'}">${esc(x.it.name)} ${p}%</span>`;
+  }).join(' · '):'<span style="color:#7a6a50">（无有效奖品）</span>';
+}
+$('add').onclick=()=>{items.push({name:'新奖品',weight:10,stock:10,isPenalty:false});render();};
+$('export').onclick=()=>{
+  $('err').textContent='';
+  const pool=valid();
+  if(!pool.length){$('err').textContent='没有有效奖品（需要名称、权重>0、库存>0）';return;}
+  $('yaml').value=
+    '# 红包雨奖品名单（由生成器导出）\n'+
+    '# 份额 = weight × stock；抽中扣 1 库存；stock: ∞ = 无限库存\n'+
+    'prizes:\n'+
+    pool.map(it=>
+      `  - name: ${it.name.includes(':')?'"'+it.name+'"':it.name}\n`+
+      `    weight: ${it.weight}\n`+
+      `    stock: ${it.stock===Infinity?'∞':it.stock}\n`+
+      `    isPenalty: ${it.isPenalty}`
+    ).join('\n')+'\n';
+  updateStats();
+};
+$('import').onclick=()=>{
+  $('err').textContent='';
+  // 复用页面的解析逻辑（独立实现，保持轻量）
+  try{
+    const out=[];
+    let cur=null;
+    const setF=(o,k,v)=>{
+      if(k==='name')o.name=v;
+      else if(k==='weight')o.weight=Number(v);
+      else if(k==='stock')o.stock=v.trim()==='∞'?Infinity:Number(v);
+      else if(k==='isPenalty')o.isPenalty=/^(true|1|yes)$/i.test(v);
+    };
+    for(let raw of $('yaml').value.split(/\r?\n/)){
+      const line=raw.replace(/\s+#.*$/,'').trim();
+      if(!line||line.startsWith('#')||line==='prizes:')continue;
+      let m=line.match(/^-\s*(\w+)\s*:\s*(.+)$/);
+      if(m){if(cur)out.push(cur);cur={};setF(cur,m[1],m[2].trim());continue;}
+      if(!cur)continue;
+      m=line.match(/^(\w+)\s*:\s*(.+)$/);
+      if(m)setF(cur,m[1],m[2].trim());
+    }
+    if(cur)out.push(cur);
+    const ok=out.filter(p=>p.name&&typeof p.name==='string');
+    if(!ok.length)throw new Error('未解析出有效奖品');
+    items=ok.map(p=>({
+      name:p.name,
+      weight:Math.max(0.0001,p.weight||1),
+      stock:p.stock===undefined?999:p.stock,
+      isPenalty:!!p.isPenalty
+    }));
+    render();
+  }catch(e){$('err').textContent='导入失败：'+e.message;}
+};
+$('copy').onclick=async()=>{
+  const t=$('yaml').value;
+  if(!t){$('err').textContent='先点「生成 YAML」';return;}
+  try{await navigator.clipboard.writeText(t);$('err').textContent='已复制到剪贴板 ✓';}
+  catch(e){$('yaml').select();$('err').textContent='请手动 Ctrl+C 复制';}
+};
+render();
+</script>
+</body>
+</html>
