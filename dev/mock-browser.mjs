@@ -150,6 +150,11 @@ export function installBrowserMocks(opts = {}) {
   globalThis.webkitAudioContext = MockAudioContext;
   globalThis.XMLHttpRequest = MockXHR;
   globalThis.requestAnimationFrame = fn => setTimeout(() => fn(Date.now()), 16);
+  // 视口尺寸（业务代码会读 innerWidth/innerHeight 判断横竖屏）
+  globalThis.innerWidth = 375;
+  globalThis.innerHeight = 812;
+  globalThis.devicePixelRatio = 2;
+  globalThis.screen = { width: 375, height: 812 };
   globalThis.cancelAnimationFrame = id => clearTimeout(id);
   globalThis.addEventListener = globalThis.addEventListener || (() => {});
   globalThis.removeEventListener = globalThis.removeEventListener || (() => {});
