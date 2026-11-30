@@ -87,6 +87,22 @@ await group('Z. 库存权重模型', async t => {
     ok(Math.abs(pb-50/5060)<0.008,'B 概率 '+pb.toFixed(3)+' 偏离期望 0.0099');
     ok(Math.abs(pc-10/5060)<0.005,'C 概率 '+pc.toFixed(3)+' 偏离期望 0.0020');
   });
+  await t.test('Z4b stock=-1 表示无限库存（不扣减、份额按 weight）', () => {
+    Config.prizes=parsePrizeYaml('prizes:\n  - name: INF\n    weight: 30\n    stock: -1\n    isPenalty: false\n  - name: FIN\n    weight: 10\n    stock: 5\n    isPenalty: false');
+    const s0=Config.prizes[0].stock;
+    let inf=0;
+    for(let i=0;i<100;i++){const p=Prize.draw();if(p.name==='INF')inf++;}
+    // INF stock 不变、仍参与；由于 weight 30 > 10×5=50 份额，INF 份额=30×?（无限）
+    // 无限项存在时只在无限项之间抽 → INF 应 100%
+    eq(Config.prizes[0].stock,s0,'无限库存被扣减了');
+    eq(inf,100,'存在无限库存项时应只在无限项间抽');
+  });
+  await t.test('Z4c stock=-1 与有限库存混合：全部无限时按 weight 抽', () => {
+    Config.prizes=parsePrizeYaml('prizes:\n  - name: A\n    weight: 80\n    stock: -1\n    isPenalty: false\n  - name: B\n    weight: 20\n    stock: -1\n    isPenalty: false');
+    let a=0;
+    for(let i=0;i<200;i++){if(Prize.draw().name==='A')a++;}
+    ok(a>130&&a<200,'A 概率 '+a/200+' 偏离 0.8');
+  });
   await t.test('Z4 排除惩罚后惩罚库存不扣减', () => {
     Config.prizes=parsePrizeYaml(YAML);
     const s=Config.prizes[2].stock;
