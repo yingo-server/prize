@@ -115,10 +115,21 @@ const Config={
     }
     return take(pool[pool.length-1]);
   },
-  /** 只从惩罚项里抽（必中惩罚调试用），仍扣库存 */
+  /** 只从惩罚项里抽（必中惩罚调试用），仍扣库存（-1 无限不扣）。
+      无限惩罚项存在时按 weight 在无限项间抽 —— 与 draw() 的 -1 语义一致。 */
   drawPenalty(){
-    const pool=this.prizes.filter(p=>p.stock>0&&p.isPenalty);
+    const pool=this.prizes.filter(p=>(p.stock>0||p.stock===-1)&&p.isPenalty);
     if(!pool.length) return null;
+    const infinite=pool.filter(p=>p.stock===-1);
+    if(infinite.length){
+      const totalW=infinite.reduce((s,p)=>s+p.weight,0);
+      let r=Math.random()*totalW;
+      for(const p of infinite){
+        r-=p.weight;
+        if(r<=0) return take(p);
+      }
+      return take(infinite[infinite.length-1]);
+    }
     const shares=pool.map(p=>p.weight*p.stock);
     const total=shares.reduce((a,b)=>a+b,0);
     let r=Math.random()*total;
