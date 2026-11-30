@@ -126,7 +126,9 @@ class CorridorScene{
     const _m4=new THREE.Matrix4(), _q=new THREE.Quaternion(), _s=new THREE.Vector3(1,1,1), _p=new THREE.Vector3();
     let instIdx=0;
     for(let i=0;i<14;i++){         // 14 对，覆盖走廊 25%→92%（黑区尽头开始）
-      const z=-(0.25+i*(0.67/13))*this.LEN;
+      // 起始位置 0.12（原来 0.25）：入口黑暗区缩短，
+      // 否则开场 1~2 秒画面全黑，用户会以为卡住
+      const z=-(0.12+i*(0.80/13))*this.LEN;
       const dim=1;
       const pair=[-1,1];
       for(const side of pair){
@@ -165,7 +167,10 @@ class CorridorScene{
         byZ.get(L.z).push({x:p.x,y:p.y-0.14,z:p.z});
       }
       for(const [z,arr] of [...byZ.entries()].sort((a,b)=>b[0]-a[0])){
-        this.wallPairs.push({z,left:arr[0],right:arr[1]||arr[0]});
+        // 记住这一对灯的引用，运行时把 lit/flick 写回来
+        const lampsHere=this.lamps.filter(L=>L.z===z);
+        this.wallPairs.push({z,left:arr[0],right:arr[1]||arr[0],
+          lamps:lampsHere});
       }
     }
     baseInst.count=instIdx; armInst.count=instIdx;
@@ -398,6 +403,7 @@ class CorridorScene{
     // 射灯状态完整重置（position/angle/target），防第二轮光柱闪跳
     this.spot.intensity=0;
     this.spotDone=false;
+    this._settleT=undefined;
     this.spot.angle=Math.PI/6.2;
     this.spot.position.set(0,3.1,-this.LEN+1.6);
     this.spotTarget.position.set(0,1.06,-this.LEN+2.8);
@@ -484,7 +490,7 @@ class CorridorScene{
     const camD=Math.min(Math.max(camDepth,0),1);
     // 超前量收窄：0.35 → 0.22。原来的 0.35 让前方 42 单位全灭，
     // 而滑动主灯只照 14 单位 → 中间出现「无光真空带」（用户看到全黑）
-    const ahead=0.22-0.14*Math.min(this.walkT/0.85,1);   // 0.22 → 0.08
+    const ahead=0.30-0.18*Math.min(this.walkT/0.85,1);   // 0.30 → 0.12
     const head=Math.min(camD+ahead,1.0);
     let anyLit=0;
     for(const L of this.lamps){
@@ -496,11 +502,20 @@ class CorridorScene{
       const f=0.88+0.12*Math.sin(t*7+L.flicker)+0.05*Math.sin(t*23+L.flicker*2);
       // 光池方案：灯具本体用 emissive 表现亮/灭（零光源开销）
       L.lamp.material.emissiveIntensity=1.35*L.dim*f*lit;
+      L.lit=lit; L.flick=f;          // 供光池同步（灯罩亮 → 光晕也亮）
     }
     // 环境光跟随已点亮范围
     // 下限不能太低：0.05 时走廊前段近乎全黑，用户会以为「卡住/黑屏」。
     // 0.14 足以让墙线可见，又不破坏「黑暗中走向尽头」的悬念。
-    this.ambLight.intensity=0.14+0.33*anyLit;
+    this.ambLight.intensity=0.22+0.30*anyLit;
+    // 把点亮状态回写给光池（灯罩亮 → 对应光晕也亮）
+    if(this.wallPairs){
+      for(const pair of this.wallPairs){
+        const L=pair.lamps&&pair.lamps[0];
+        pair.lit=L?L.lit:0;
+        pair.flick=L?L.flick:1;
+      }
+    }
 
     /* 光池：4 盏滑动主灯跟随相机，只照亮近处（替代 28 盏独立 PointLight）
        布置：相机前方 4/10/16/22 单位处各一盏，交替左右，靠墙照射 */
@@ -515,16 +530,25 @@ class CorridorScene{
         // wallPairs 已按 z 从近到远排序；找相机前方第一盏
         let base=0;
         while(base<this.wallPairs.length && this.wallPairs[base].z>camZ) base++;
+        /* 窗口钳制：相机接近尽头时 base+i 会越界 →
+           池灯全部 intensity=0 → 尽头附近反而没有壁灯光。
+           让窗口整体前移，始终有 4 盏在范围内。 */
+        const maxBase=Math.max(0,this.wallPairs.length-this.pool.length);
+        if(base>maxBase) base=maxBase;
         for(let i=0;i<this.pool.length;i++){
           const p=this.pool[i];
           const pair=this.wallPairs[base+i];
           if(!pair){ p.intensity=0; continue; }
           // 交替取左/右，让两侧墙面都被照到
           const src=(i%2===0)?pair.left:pair.right;
-          let inten=11;
+          /* 强度跟随该壁灯的点亮状态（lit）与焰火抖动（flick）——
+             否则会出现「灯罩还是暗的，墙上却有光晕」的割裂感。 */
+          const litSrc=pair.lit!==undefined?pair.lit:1;
+          const flickSrc=pair.flick!==undefined?pair.flick:1;
+          let inten=11*litSrc*flickSrc;
           if(src.z<backZ){
             const over=backZ-src.z;
-            inten=11*Math.max(0,1-over/6);   // 越过尽头墙则淡出
+            inten*=Math.max(0,1-over/6);   // 越过尽头墙则淡出
           }
           // 平滑移动：槽位换绑到另一盏灯时不瞬移
           if(!p.userData) p.userData={};
@@ -535,6 +559,26 @@ class CorridorScene{
           p.position.set(ud.tx,ud.ty,ud.tz);
           p.intensity=inten;
         }
+      }
+      /* 主光（平行光）必须**跟随相机** ——
+         之前只在构建时设了一次位置，一直停在 (0,4,0) 走廊入口，
+         导致整条走廊被均匀照亮、失去方向感。
+         现在跟随相机前方，且越接近尽头越弱（焦点自然前移到射灯/证书）。 */
+      if(this.keyLight){
+        this.keyLight.position.set(0,3.6,camZ+1);
+        this.keyLight.target.position.set(0,0.6,Math.max(camZ-9,backZ));
+        this.keyLight.target.updateMatrixWorld();
+        const near=Math.min(Math.max(-camZ/this.LEN,0),1);
+        this.keyLight.intensity=1.15*(1-0.45*near);   // 平行光无衰减，是保证前方可见的底线
+      }
+      /* 尽头引导光：随相机接近逐渐增强 ——
+         黑暗的走廊尽头始终有一团暖光作为「目标」，
+         用户不会觉得走到一半没路了。 */
+      if(this.endGlow){
+        const near=Math.min(Math.max(-camZ/this.LEN,0),1);
+        const e=Math.max(0,(near-0.28)/0.72);      // 后 72% 路程开始渐强
+        this.endGlow.intensity=1.6+7.5*e*e;         // 二次缓入，接近时猛亮
+        this.endGlow.distance=8+10*e;
       }
     }
 
@@ -569,7 +613,7 @@ class CorridorScene{
     if(this.spotT>0&&!this.spotDone){
       this.spotT=Math.min(this.spotT+dt/1.6,1);
       const e=1-Math.pow(1-this.spotT,3);
-      this.spot.intensity=130*e;
+      this.spot.intensity=150*e;                      // 峰值 130→150，冲击更强
       const tx=0, ty=3.3, tz=-this.LEN+2.8;
       const sx=0, sy=3.2, sz=-this.LEN+1.2;
       this.spot.position.set(sx+(tx-sx)*e,sy+(ty-sy)*e,sz+(tz-sz)*e);
@@ -584,11 +628,21 @@ class CorridorScene{
         this.spot.position.set(tx,ty,tz);
         this.spotTarget.position.set(0,this.envHomePos.y,this.envHomePos.z);
         // 到位稳态：压光强防证书白纸过曝（哑光材质+柔光）
-        this.spot.intensity=26;
-        this.spot.penumbra=0.92;
+        // 走一段回落缓冲（150ms）再降到稳态 —— 从 150 直接掉到 26
+        // 视觉上像「闪了一下然后灯坏了」
+        this._settleT=0;
       }
     }
 
+
+    /* 射灯回落缓冲：从峰值平滑落到稳态（150ms） */
+    if(this.spotDone&&this._settleT!==undefined&&this._settleT<1){
+      this._settleT=Math.min(this._settleT+dt/0.15,1);
+      const q=1-Math.pow(1-this._settleT,2);
+      this.spot.intensity=150+(26-150)*q;
+      this.spot.penumbra=0.75+0.17*q;
+      if(this._settleT>=1){ this.spot.intensity=26; this.spot.penumbra=0.92; }
+    }
 
     /* 证书完成态：光稳定在台面（无拆除动作） */
     if(this.tearing){ this.spotTarget.position.set(0,1.06,-this.LEN+2.8); }
