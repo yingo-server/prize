@@ -145,14 +145,21 @@ const Actions={
       try{ v.currentTime=0; }catch(e){}
       const p=v.play();
       if(p&&p.then) p.then(()=>{
-        // 播放已开始：保持播放（不 pause —— pause 虽不撤销权限，但没必要），
-        // 等 video 态再 seek 回 0 重播
+        /* 立刻暂停：解锁状态（用户手势许可）已经建立，
+           pause 不会撤销它。但**必须**暂停 ——
+           否则这一路播放会：
+             1) 持续发声（volume 稍后被保险逻辑恢复成 1 → 用户在红包雨阶段
+                就听到视频声 = 「播放冲突」）
+             2) 播放到结尾触发 onended → 流程被提前跳过
+           同时立刻 seek 回 0，避免 video 态从中间开始播。 */
+        try{ v.pause(); v.currentTime=0; }catch(e){}
       }).catch(()=>{ this._unlockDone=false; });
-      else this._unlockDone=true;
+      else { try{ v.pause(); }catch(e){} this._unlockDone=true; }
       // 解锁期间不出声：volume=0 已设置，300ms 后恢复为 1
     }catch(e){ this._unlockDone=false; }
     // 保险：无论 Promise 是否 settle，300ms 后必须把音量恢复为 1，
     // 否则 volume 永久停在 0 → 视频「有画面没声音」。
+    // 注意：此时播放已暂停，恢复音量不会漏音。
     setTimeout(()=>{ v.volume=1; v.muted=false; },300);
   },
   /** 证书阶段点击 → 重开 */
