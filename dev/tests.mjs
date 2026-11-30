@@ -120,9 +120,9 @@ await group('B. 定奖逻辑 core/prize.js', async t => {
       eq(Prize.draw({}).tier, 'normal', 'weight=15.0001 应为 normal');
     });
   });
-  await t.test('B8 惩罚项 tier 永远不是 premium', () => {
+  await t.test('B8 惩罚项 tier 为 penalty（触发惩罚灯光与倒放）', () => {
     withPool([{ name: '罚 A', weight: 3, isPenalty: true, emoji: 'X' }], () => {
-      eq(Prize.draw({}).tier, 'normal');
+      eq(Prize.draw({}).tier, 'penalty');
       eq(Prize.draw({}).isPenalty, true);
     });
   });
@@ -444,9 +444,8 @@ await group('E. 状态机 state/machine.js', async t => {
   await t.test('E8 rain 态 enter 复位 UI 提示与各舞台', () => {
     const h = makeHost();
     h.machine.transition('focus');           // 先离开 rain（rain→rain 会被守卫忽略）
-    document.getElementById('rainHint').textContent = 'x';
     h.machine.transition('rain');
-    eq(document.getElementById('rainHint').textContent, '点红包');
+    ok(!document.getElementById('rainHint'), '提示文字元素应已移除');
     eq(document.getElementById('rainVideoStage').style.display, 'none');
     eq(document.getElementById('rainLetterStage').style.display, 'none');
     eq(document.getElementById('rainGL').style.display, '');
@@ -485,7 +484,7 @@ await group('F. 动作层 state/actions.js（定奖链路）', async t => {
     h.machine.transition('focus');
     Actions.pickEnvelope(h, 1, 1);
     eq(h.phase, 'focus');
-    eq(document.getElementById('rainHint').textContent, '点其他红包切换');
+    ok(!document.getElementById('rainHint'), '提示文字元素应已移除');
     clearTimeout(h._tearTimer);
   });
   await t.test('F3 focus 态点其他红包（switch）→ 保持 focus', () => {
@@ -551,7 +550,7 @@ await group('F. 动作层 state/actions.js（定奖链路）', async t => {
     eq(h.switchCount, 0);
     eq(h._tearing, false);
     eq(h.rain.switchCount, 0);
-    eq(document.getElementById('rainHint').textContent, '点红包');
+    ok(!document.getElementById('rainHint'), '提示文字元素应已移除');
   });
   await t.test('F10 tear() 会把 prize 交给证书层（walk 阶段取到 name/emoji/tier）', async () => {
     const h = makeHost();
