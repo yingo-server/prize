@@ -7,10 +7,13 @@ class CorridorScene{
   constructor(canvas){
     this.canvas=canvas;
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true});
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    // 同上：DPR 1.5 + 更省的阴影类型
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
     this.renderer.setSize(innerWidth,innerHeight);
     this.renderer.shadowMap.enabled=true;
-    this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+    // PCFShadowMap 比 PCFSoftShadowMap 便宜（少多次采样），
+    // 走廊只有射灯一个投影源，柔化程度差别几乎看不出
+    this.renderer.shadowMap.type=THREE.PCFShadowMap;
     this.renderer.toneMapping=THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure=1.05;
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -114,6 +117,14 @@ class CorridorScene{
     const armMat=new THREE.MeshStandardMaterial({color:0x8a6230,roughness:0.3,metalness:0.6});
     const baseGeo=new THREE.CylinderGeometry(0.045,0.055,0.03,12);
     this.lampZ=[];                     // 每盏灯的 z（用于点亮判定）
+    /* 底座与弯臂：28 套完全相同的静态几何/材质，
+       用 InstancedMesh 合成 2 次 draw call（原本 56 次）。 */
+    const baseInst=new THREE.InstancedMesh(baseGeo,armMat,28);
+    const armInst=new THREE.InstancedMesh(armGeo,armMat,28);
+    baseInst.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    armInst.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    const _m4=new THREE.Matrix4(), _q=new THREE.Quaternion(), _s=new THREE.Vector3(1,1,1), _p=new THREE.Vector3();
+    let instIdx=0;
     for(let i=0;i<14;i++){         // 14 对，覆盖走廊 25%→92%（黑区尽头开始）
       const z=-(0.25+i*(0.67/13))*this.LEN;
       const dim=1;
@@ -121,15 +132,17 @@ class CorridorScene{
       for(const side of pair){
         const x=side*(this.W/2-0.05);
         const y=2.18;
-        // 底座（贴墙）
-        const base=new THREE.Mesh(baseGeo,armMat);
-        base.rotation.z=Math.PI/2;
-        base.position.set(x-side*0.02,y,z);
-        this.scene.add(base);
-        // 弯臂（伸向走廊内侧）
-        const arm=new THREE.Mesh(armGeo,armMat);
-        arm.position.set(x-side*0.07,y,z);
-        this.scene.add(arm);
+        // 底座（贴墙）→ 实例
+        _q.setFromAxisAngle(new THREE.Vector3(0,0,1),Math.PI/2);
+        _p.set(x-side*0.02,y,z);
+        _m4.compose(_p,_q,_s);
+        baseInst.setMatrixAt(instIdx,_m4);
+        // 弯臂（伸向走廊内侧）→ 实例
+        _q.identity();
+        _p.set(x-side*0.07,y,z);
+        _m4.compose(_p,_q,_s);
+        armInst.setMatrixAt(instIdx,_m4);
+        instIdx++;
         // 灯罩（在臂端）
         const shade=new THREE.Mesh(shadeGeo,shadeMat.clone());
         shade.material.emissiveIntensity=1.35*dim;
@@ -140,6 +153,11 @@ class CorridorScene{
         this.lampZ.push(z);
       }
     }
+    baseInst.count=instIdx; armInst.count=instIdx;
+    baseInst.instanceMatrix.needsUpdate=true;
+    armInst.instanceMatrix.needsUpdate=true;
+    baseInst.frustumCulled=false; armInst.frustumCulled=false;
+    this.scene.add(baseInst); this.scene.add(armInst);
 
     /* ----- 滑动主灯（光池）：4 盏，跟随相机，只照亮近处走廊 ----- */
     this.pool=[];
@@ -183,7 +201,7 @@ class CorridorScene{
     /* ----- 射灯（主光）：颜色随奖品等级切换（setPrizeColor） ----- */
     this.spot=new THREE.SpotLight(0xffdf9e,0,22,Math.PI/6.2,0.75,0.9);
     this.spot.castShadow=true;
-    this.spot.shadow.mapSize.set(1024,1024);
+    this.spot.shadow.mapSize.set(512,512);   // 1024→512：阴影贴图只有射灯一个源
     this.spot.shadow.bias=-0.0003;
     this.scene.add(this.spot);
     this.spotTarget=new THREE.Object3D();
@@ -230,11 +248,13 @@ class CorridorScene{
   _wood(){
     const c=document.createElement('canvas');c.width=512;c.height=512;
     const x=c.getContext('2d');
-    // 反照率必须够高：物理光照下 #4a2f18(亮度~0.11) × 低光 = 纯黑
-    x.fillStyle='#8a5a30';x.fillRect(0,0,512,512);
+    // 反照率要够高（物理光照下 #4a2f18 × 低光 = 纯黑），
+    // 但也不能过亮 —— 过亮会变成「灯通明的酒店走廊」，失去暗纹走廊的氛围。
+    // 现在照明由光池承担，材质可以回调到中间值。
+    x.fillStyle='#6f4726';x.fillRect(0,0,512,512);
     for(let i=0;i<8;i++){        // 横向板条（沿走廊方向）
-      const py=i*64,shade=0.88+((i*53)%9)/50;
-      x.fillStyle=`rgb(${138*shade|0},${90*shade|0},${48*shade|0})`;
+      const py=i*64,shade=0.86+((i*53)%9)/60;
+      x.fillStyle=`rgb(${111*shade|0},${71*shade|0},${38*shade|0})`;
       x.fillRect(0,py,512,62);
       x.fillStyle='rgba(0,0,0,0.5)';x.fillRect(0,py+62,512,2);
       x.strokeStyle='rgba(140,95,48,0.25)';
@@ -253,9 +273,9 @@ class CorridorScene{
   _wallpaper(){
     const c=document.createElement('canvas');c.width=256;c.height=256;
     const x=c.getContext('2d');
-    x.fillStyle='#9c8168';x.fillRect(0,0,256,256);
-    // 暗纹大马士革风菱形花纹
-    x.strokeStyle='rgba(160,130,95,0.4)';x.lineWidth=1.5;
+    x.fillStyle='#7d6650';x.fillRect(0,0,256,256);
+    // 暗纹大马士革风菱形花纹 —— 必须比底色暗才看得见（原来比底色还亮 = 看不见）
+    x.strokeStyle='rgba(40,28,18,0.55)';x.lineWidth=1.5;
     for(let gy=0;gy<4;gy++)for(let gx=0;gx<4;gx++){
       const cx=gx*64+32,cy=gy*64+32;
       x.beginPath();
@@ -264,7 +284,7 @@ class CorridorScene{
       x.beginPath();x.arc(cx,cy,5,0,Math.PI*2);x.stroke();
     }
     // 竖细条纹
-    x.fillStyle='rgba(0,0,0,0.08)';
+    x.fillStyle='rgba(0,0,0,0.16)';
     for(let i=0;i<8;i++) x.fillRect(i*32,0,10,256);
     const t=new THREE.CanvasTexture(c);
     t.colorSpace=THREE.SRGBColorSpace;
@@ -273,8 +293,8 @@ class CorridorScene{
   _ceiling(){
     const c=document.createElement('canvas');c.width=128;c.height=128;
     const x=c.getContext('2d');
-    x.fillStyle='#8a8076';x.fillRect(0,0,128,128);
-    x.strokeStyle='rgba(0,0,0,0.25)';
+    x.fillStyle='#6b6259';x.fillRect(0,0,128,128);
+    x.strokeStyle='rgba(0,0,0,0.3)';
     for(let i=0;i<4;i++){x.strokeRect(i*32+1,1,30,126);}
     const t=new THREE.CanvasTexture(c);
     t.colorSpace=THREE.SRGBColorSpace;
