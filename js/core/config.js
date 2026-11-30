@@ -20,7 +20,7 @@ function parsePrizeYaml(text){
   const setField=(obj,k,v)=>{
     if(k==='name') obj.name=v;
     else if(k==='weight') obj.weight=Number(v);
-    else if(k==='stock') obj.stock=v==='∞'?Infinity:Number(v);
+    else if(k==='stock') obj.stock=v==='-1'?-1:Number(v);
     else if(k==='isPenalty') obj.isPenalty=/^(true|1|yes)$/i.test(v);
   };
   for(let raw of String(text).split(/\r?\n/)){
@@ -41,11 +41,11 @@ function parsePrizeYaml(text){
     if(m) setField(cur,m[1],unquote(m[2]));
   }
   if(cur) out.push(cur);
-  // 规范化：name 必填、weight>0、stock 非负整数（允许无限库存 Infinity）
+  // 规范化：name 必填、weight>0、stock：-1=无限，其余非负整数
   return out.filter(p=>p.name&&typeof p.name==='string').map(p=>({
     name:p.name,
     weight:Math.max(0.0001,Number(p.weight)||1),
-    stock:p.stock==='∞'?Infinity:Math.max(0,Math.floor(Number(p.stock)||0)),
+    stock:p.stock===-1?-1:Math.max(0,Math.floor(Number(p.stock)||0)),
     isPenalty:!!p.isPenalty
   }));
 }
@@ -88,21 +88,26 @@ const Config={
       @param {boolean} excludePenalty 是否排除惩罚奖
       @returns {object|null} 抽中的奖品副本（含 tier）；库存不足返回 null */
   draw(excludePenalty){
-    const pool=this.prizes.filter(p=>p.stock>0&&(!excludePenalty||!p.isPenalty));
+    // stock>0 = 有库存；stock=-1 = 无限库存；stock===0 = 已耗尽
+    const pool=this.prizes.filter(p=>(p.stock>0||p.stock===-1)&&(!excludePenalty||!p.isPenalty));
     if(!pool.length) return null;
-    // 份额 = weight × stock（stock=Infinity 时份额视为 Infinity）
+    /* 份额 = weight × stock；stock=-1 表示无限库存。
+       无限项不参与 weight×stock 份额（会变负数污染总量），
+       规则改为：只要奖池中存在无限项，就只在无限项之间按 weight 抽 ——
+       语义是「无限库存的奖品永远可中」，有限库存视为稀缺限定。
+       全部为有限库存时按 weight×stock 正常抽。 */
+    const infinite=pool.filter(p=>p.stock===-1);
+    if(infinite.length){
+      const totalW=infinite.reduce((s,p)=>s+p.weight,0);
+      let r=Math.random()*totalW;
+      for(const p of infinite){
+        r-=p.weight;
+        if(r<=0) return take(p);
+      }
+      return take(infinite[infinite.length-1]);
+    }
     const shares=pool.map(p=>p.weight*p.stock);
     const total=shares.reduce((a,b)=>a+b,0);
-    if(!isFinite(total)){
-      // 若有无穷库存项，按无限项之间等权重处理（简化：
-      // 把 Infinity 项的份额临时设为其 weight × 一个大数）
-      let r=Math.random()*pool.filter(p=>p.stock===Infinity).reduce((s,p)=>s+p.weight,0);
-      for(let i=0;i<pool.length;i++){
-        if(pool[i].stock!==Infinity) continue;
-        r-=pool[i].weight;
-        if(r<=0){ return take(pool[i]); }
-      }
-    }
     let r=Math.random()*total;
     for(let i=0;i<pool.length;i++){
       r-=shares[i];
@@ -126,7 +131,7 @@ const Config={
 };
 /** 扣库存并返回奖品副本（不改原奖池对象） */
 function take(p){
-  if(isFinite(p.stock)) p.stock-=1;
+  if(p.stock!==-1) p.stock-=1;   // -1 = 无限库存，不扣减
   const tier=p.isPenalty?'penalty':(p.weight<=15?'premium':'normal');
   return {...p,tier};
 }
