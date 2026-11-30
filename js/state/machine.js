@@ -200,9 +200,7 @@ const STATES={
       }else{
         SFX.startAmbient();                      // 走廊段恢复铺乐
         SFX.setAmbientGain(0.6);
-        m.letter.onSpeed=sp=>SFX.setAmbientSpeed(sp/2.2);
       }
-      m.letter.onSpeed=sp=>SFX.setAmbientSpeed(sp/2.2);
       m.letter.onSpotStart=()=>SFX.buzz();
       m.letter.onSpotFull=()=>SFX.snap();
       // 直接撤层，不用 opacity 过渡（避免停在半透明中间态）
