@@ -104,7 +104,8 @@ const Actions={
     });
     // 注意：这里不再补第二个 pop —— tear 开头已播过，
     // 两个 320→80Hz 正弦同相位叠加 ≈ +6dB 爆音
-    setTimeout(()=>host.machine.transition('video'),350);
+    // 设置项「跳过视频动画」：定奖后直接进走廊
+    setTimeout(()=>host.machine.transition(host.skipVideo?'walk':'video'),350);
   },
 
   /** 在用户手势内调用：解锁「有声视频播放」权限
