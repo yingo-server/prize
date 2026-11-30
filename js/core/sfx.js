@@ -136,6 +136,33 @@ const SFX={
   },
   snap(){ this.noise(0.25,0.5,'highpass',1200); },
   /** 证书到位确认：上行三音（区别于 snap） */
+  /** 惩罚音：低沉下行 + 高频耳鸣（惩罚结果的听觉标识） */
+  punish(){
+    if(this.muted()) return;
+    const ac=this.ac(); if(!ac) return;
+    const t=ac.currentTime, dur=1.8;
+    // 下行低音（像判罚落槌）
+    const o=ac.createOscillator(),g=ac.createGain();
+    o.type='sawtooth';
+    o.frequency.setValueAtTime(220,t);
+    o.frequency.exponentialRampToValueAtTime(48,t+0.9);
+    g.gain.setValueAtTime(0.0001,t);
+    g.gain.exponentialRampToValueAtTime(0.34,t+0.05);
+    g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+    const f=ac.createBiquadFilter(); f.type='lowpass';
+    f.frequency.setValueAtTime(1200,t); f.frequency.exponentialRampToValueAtTime(180,t+dur);
+    o.connect(f); f.connect(g); g.connect(this.bus());
+    o.start(t); o.stop(t+dur);
+    // 高频耳鸣（刺耳，持续）
+    const o2=ac.createOscillator(),g2=ac.createGain(),f2=ac.createBiquadFilter();
+    o2.type='square'; o2.frequency.value=3150;
+    f2.type='bandpass'; f2.frequency.value=3150; f2.Q.value=6;
+    g2.gain.setValueAtTime(0.0001,t);
+    g2.gain.exponentialRampToValueAtTime(0.055,t+0.35);
+    g2.gain.exponentialRampToValueAtTime(0.001,t+dur);
+    o2.connect(f2); f2.connect(g2); g2.connect(this.bus());
+    o2.start(t); o2.stop(t+dur);
+  },
   arrive(){
     if(this.muted()) return; const ac=this.ac(); if(!ac) return;
     const t=ac.currentTime;
@@ -153,6 +180,12 @@ const SFX={
   /* ---- 环境乐：速度联动节奏/音量，绝对时间校准 ---- */
   startAmbient(){ if(this._ambTimer) return; this._ambStep=0; this._ambSpeed=0.3; this._ambNext=performance.now(); this._ambTick(); },
   /** 环境乐总增益（duck）：视频有原声时压低铺乐，避免盖住人声/音效 */
+  /** 切换环境乐音阶（惩罚用小调） */
+  setAmbientDark(on){
+    if(!!this._ambDark===!!on) return;
+    this._ambDark=!!on;
+    if(this._ambTimer){ clearTimeout(this._ambTimer); this._ambTimer=null; this._ambNext=performance.now(); this._ambTick(); }
+  },
   setAmbientGain(g){
     // 下限 0.02：gain=0 会让 exponentialRampToValueAtTime 抛 RangeError，
     // 异常发生在定时器回调里 → ambient 永久静默停止
@@ -182,7 +215,10 @@ const SFX={
       this._ambTimer=setTimeout(()=>this._ambTick(),400);
       return;
     }
-    const notes=[261.63,293.66,329.63,392.00,440.00];
+    // 惩罚档：改用小调音阶（阴森），普通档是五声音阶（喜庆）
+    const notes=this._ambDark
+      ?[261.63,311.13,349.23,415.30,466.16]     // C 小调
+      :[261.63,293.66,329.63,392.00,440.00];    // 五声音阶
     const step=this._ambStep;
     const f=notes[step%notes.length];
     // duck 平滑：音量用 setTargetAtTime 跟踪当前 _ambGain，
