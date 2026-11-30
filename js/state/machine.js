@@ -42,13 +42,25 @@ const STATES={
       try{ v.currentTime=0; }catch(e){}
       v.volume=1;
       if(v.readyState<1){
-        // 元数据未就绪：等它就绪再统一起播
+        /* 元数据未就绪：注册 loadedmetadata 后**直接走下方通用播放流程**之外的
+           专用路径并 return —— 若继续执行下方的无条件 play()，会形成双播放
+           路径竞态（loadedmetadata 回调与主流程的 retry/needGesture 并存），
+           可能出现「已起播仍弹手势提示层」或兜底定时器抖动。 */
         v.addEventListener('loadedmetadata',()=>{
+          if(m.phase!=='video') return;          // 阶段守卫
           try{ v.currentTime=0; }catch(e){}
           v.muted=false; v.volume=1;
           const p=v.play();
-          if(p&&p.catch) p.catch(()=>{});
+          if(p&&p.then){
+            p.then(()=>{ v.style.opacity='1'; }).catch(()=>{ m.machine.transition('walk'); });
+          }
         },{once:true});
+        // 就绪前的 UI 状态（元素可见、舞台不透明）保持一致，但不启动播放
+        v.style.transition='none';
+        v.style.opacity='1';
+        $('rainVideoStage').style.opacity='1';
+        $('rainVideoStage').style.zIndex='54';
+        return;
       }
       // 视频元素立即完全可见（不做淡入 —— 淡入期间会露出下层，形成「闪现/闪黑」）
       v.style.transition='none';
