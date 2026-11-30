@@ -23,7 +23,7 @@ const STATES={
     enter(m,payload){
       // 记录进入时刻（双击防抖用）
       m._focusAt=performance.now();
-      // 统一倒计时：8 秒 + 可见倒计时文案（用户能看到截止线）
+      // 统一倒计时：8 秒（无提示文字，纯后台计时，用户主动切换则取消）
       // 超时也必须走 tear()（定奖）—— 直接跳 video 会让 prize 为 null，
       // 证书上出现 undefined，且切换后门失效
       // 注意：直接调 Actions（状态机层 → 动作层，单向），
@@ -91,7 +91,7 @@ const STATES={
            即使 play() 被自动播放策略拒绝也能逐帧倒退显示画面。
            这样惩罚倒放在任何环境下都能看到，不会静默跳过。 */
         try{ v.play().catch(()=>{}); }catch(e){}
-        setTimeout(step,50);
+        m._revTimer=setTimeout(step,50);   // 首次 timer 也纳入，离开 video 时可清理
         return;
       }
       v.onended=()=>m.machine.transition('walk');
