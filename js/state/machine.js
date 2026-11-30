@@ -4,8 +4,6 @@
    所有转移通过 transition(to) 统一入口，附带进入动作
    ============================================================ */
 import { SFX } from '../core/sfx.js?v=100';
-import { Prize } from '../core/prize.js?v=100';
-import { Config } from '../core/config.js?v=100';
 import { Actions } from './actions.js?v=100';
 import { $ } from './dom.js?v=100';
 
@@ -31,10 +29,7 @@ const STATES={
       Actions.armTearTimer(8000,m);
     }
   },
-  tearing:{
-    enter(m){
-    }
-  },
+  tearing:{ enter(){} },   // 过渡态：只做定奖，无舞台动作
   video:{
     enter(m){
       $('rainVideoStage').style.display='block';
@@ -101,8 +96,7 @@ const STATES={
       v.volume=1;
       const showIt=()=>{ v.style.opacity='1'; };
       // 自动播放被拒时（Android WebView 默认 mediaPlaybackRequiresUserGesture）：
-      // 展示「点一下播放」提示，把播放交给用户的下一次手势（可信事件必成功）。
-      // 不能静默跳过 —— 视频是流程的核心环节。
+      // 自动播放被拒：等待下一次手势直接 play（可信事件必成功），不静默跳过。
       const needGesture=()=>{
           let done=false;
         const onTap=()=>{
@@ -179,7 +173,7 @@ const STATES={
       const vv=$('rainVideo');
       try{ vv.pause(); }catch(e){}
       vv.onended=null;
-      // 清理「点一下播放」的辅助监听与兜底定时器
+      // 清理视频辅助监听与兜底定时器
       if(m._videoAssistHandler){
         $('rainVideoStage').removeEventListener('pointerdown',m._videoAssistHandler,true);
         m._videoAssistHandler=null;
@@ -215,7 +209,7 @@ const STATES={
   },
   letter:{
     enter(m){
-      // 清掉 walk 阶段残留的「请稍候…」定时器，避免它抹掉本阶段的恭喜文案
+      // 清掉 walk 阶段的残留定时器
       clearTimeout(m._hintTimer);
       // 不用 snap：射灯全亮时（e>0.92）已经响过一次 snap，
       // 背靠背两次高频噪声像「卡壳」。这里用上行三音的 arrive 更合适。
