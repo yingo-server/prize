@@ -44,7 +44,7 @@ function parsePrizeYaml(text){
   // 规范化：name 必填、weight>0、stock：-1=无限，其余非负整数
   return out.filter(p=>p.name&&typeof p.name==='string').map(p=>({
     name:p.name,
-    weight:Math.max(0.0001,Number(p.weight)||1),
+    weight:(w=>Number.isFinite(w)&&w>0?Math.min(w,1e12):1)(Number(p.weight)),
     stock:p.stock===-1?-1:Math.max(0,Math.floor(Number(p.stock)||0)),
     isPenalty:!!p.isPenalty
   }));
@@ -108,10 +108,17 @@ const Config={
     }
     const shares=pool.map(p=>p.weight*p.stock);
     const total=shares.reduce((a,b)=>a+b,0);
+    // 极端配置（weight×stock 超 1.8e308）会让 total=Infinity →
+    // Math.random()*Infinity=NaN → 循环穿透到末项，概率 100% 反转且静默。
+    // 兜底：非有限 total 直接走安全路径（等权重）。
+    if(!Number.isFinite(total)){
+      let r2=Math.random()*pool.length|0;
+      return take(pool[Math.min(r2,pool.length-1)]);
+    }
     let r=Math.random()*total;
     for(let i=0;i<pool.length;i++){
-      r-=shares[i];
-      if(r<=0) return take(pool[i]);
+      // shares[i]>0：零份额项（weight=0 注入）不该被 Math.random()===0 命中
+      if(shares[i]>0){ r-=shares[i]; if(r<=0) return take(pool[i]); }
     }
     return take(pool[pool.length-1]);
   },
@@ -132,10 +139,13 @@ const Config={
     }
     const shares=pool.map(p=>p.weight*p.stock);
     const total=shares.reduce((a,b)=>a+b,0);
+    if(!Number.isFinite(total)){
+      const r2=Math.random()*pool.length|0;
+      return take(pool[Math.min(r2,pool.length-1)]);
+    }
     let r=Math.random()*total;
     for(let i=0;i<pool.length;i++){
-      r-=shares[i];
-      if(r<=0) return take(pool[i]);
+      if(shares[i]>0){ r-=shares[i]; if(r<=0) return take(pool[i]); }
     }
     return take(pool[pool.length-1]);
   }
