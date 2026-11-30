@@ -184,6 +184,8 @@ const Actions={
     host.rain._buildRain();
     host.rain.start();
     host.letter.hide();
+    SFX.stopHorror();
+    SFX.stopHorrorSub();
     host.letter.onWalkDone=null;
     host.letter.onSpeed=null;
     host.letter.onSpotStart=null;
