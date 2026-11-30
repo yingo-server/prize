@@ -136,6 +136,103 @@ const SFX={
   },
   snap(){ this.noise(0.25,0.5,'highpass',1200); },
   /** 证书到位确认：上行三音（区别于 snap） */
+  /* ---------- 恐怖音乐（惩罚走廊专用） ---------- */
+  /** 心跳：低频双搏（咚-咚），interval 随距离收紧 */
+  _heartbeat(){
+    if(this.muted()||!this._horrorOn) return;
+    const ac=this.ac(); if(!ac) return;
+    const t=ac.currentTime;
+    // 两次搏动（0.12s 间隔）
+    [0,0.12].forEach(off=>{
+      const o=ac.createOscillator(),g=ac.createGain();
+      o.type='sine'; o.frequency.value=52;
+      g.gain.setValueAtTime(0.0001,t+off);
+      g.gain.exponentialRampToValueAtTime(0.32,t+off+0.02);
+      g.gain.exponentialRampToValueAtTime(0.001,t+off+0.18);
+      o.connect(g); g.connect(this.bus());
+      o.start(t+off); o.stop(t+off+0.2);
+    });
+  },
+  /** 耳语：带通噪声扫频（像有人贴着耳朵说话） */
+  _whisper(){
+    if(this.muted()||!this._horrorOn) return;
+    const ac=this.ac(); if(!ac) return;
+    const t=ac.currentTime, dur=1.4+Math.random()*1.6;
+    const buf=ac.createBuffer(1,ac.sampleRate*dur|0,ac.sampleRate);
+    const d=buf.getChannelData(0);
+    for(let i=0;i<d.length;i++) d[i]=(Math.random()*2-1)*Math.sin(i/d.length*Math.PI);
+    const src=ac.createBufferSource(); src.buffer=buf;
+    const f=ac.createBiquadFilter(); f.type='bandpass'; f.Q.value=2.2;
+    const base=700+Math.random()*900;
+    f.frequency.setValueAtTime(base,t);
+    f.frequency.linearRampToValueAtTime(base+400,t+dur*0.5);
+    f.frequency.linearRampToValueAtTime(base-200,t+dur);
+    const g=ac.createGain(); g.gain.value=0.055;
+    src.connect(f); f.connect(g); g.connect(this.bus()); src.start(t);
+  },
+  /** 金属刮擦：不协和泛音 */
+  _scrape(){
+    if(this.muted()||!this._horrorOn) return;
+    const ac=this.ac(); if(!ac) return;
+    const t=ac.currentTime, dur=0.9;
+    [311,466,622].forEach(fr=>{
+      const o=ac.createOscillator(),g=ac.createGain();
+      o.type='sawtooth'; o.frequency.value=fr*(0.9+Math.random()*0.2);
+      g.gain.setValueAtTime(0.0001,t);
+      g.gain.exponentialRampToValueAtTime(0.02,t+0.3);
+      g.gain.exponentialRampToValueAtTime(0.001,t+dur);
+      o.connect(g); g.connect(this.bus()); o.start(t); o.stop(t+dur);
+    });
+  },
+  /** 启动恐怖音景：心跳循环 + 随机耳语/刮擦 */
+  /** 惩罚走廊的低频压力层（20-40Hz sub-bass 涌动，制造「有什么在接近」的压迫感） */
+  startHorrorSub(){
+    if(this.muted()) return;
+    const ac=this.ac(); if(!ac) return;
+    if(this._horrorSub) return;
+    const o=ac.createOscillator(),g=ac.createGain();
+    o.type='sine'; o.frequency.value=31;
+    // LFO 调制增益：4s 周期涌动
+    const lfo=ac.createOscillator(),lg=ac.createGain();
+    lfo.frequency.value=0.25; lg.gain.value=0.6;
+    g.gain.value=0.75;
+    lfo.connect(lg); lg.connect(g.gain);
+    const f=ac.createBiquadFilter(); f.type='lowpass'; f.frequency.value=80;
+    o.connect(f); f.connect(g); g.connect(this.bus());
+    o.start(); lfo.start();
+    this._horrorSub={o,lfo,g};
+  },
+  stopHorrorSub(){
+    if(!this._horrorSub) return;
+    try{ this._horrorSub.o.stop(); this._horrorSub.lfo.stop(); }catch(e){}
+    this._horrorSub=null;
+  },
+  startHorror(){
+    if(this._horrorOn) return;
+    this._horrorOn=true;
+    this._hbInterval=1100;             // 心跳间隔（走廊推进会收紧）
+    const beat=()=>{
+      if(!this._horrorOn) return;
+      this._heartbeat();
+      this._hbTimer=setTimeout(beat,this._hbInterval);
+    };
+    beat();
+    const atmos=()=>{
+      if(!this._horrorOn) return;
+      if(Math.random()<0.6) this._whisper(); else this._scrape();
+      this._atmosTimer=setTimeout(atmos,2600+Math.random()*2600);
+    };
+    this._atmosTimer=setTimeout(atmos,1600);
+  },
+  /** 走廊推进时收紧心跳 */
+  setHorrorTension(x){
+    this._hbInterval=1100-650*Math.min(Math.max(x,0),1);
+  },
+  stopHorror(){
+    this._horrorOn=false;
+    clearTimeout(this._hbTimer); clearTimeout(this._atmosTimer);
+  },
+
   /** 惩罚音：低沉下行 + 高频耳鸣（惩罚结果的听觉标识） */
   punish(){
     if(this.muted()) return;
