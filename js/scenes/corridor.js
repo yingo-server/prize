@@ -290,11 +290,12 @@ class CorridorScene{
     t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;
     return t;
   }
+  /* 墙纸：暗纹大马士革风（菱形 + 暗点），必须比底色暗才看得见 */
   _wallpaper(){
     const c=document.createElement('canvas');c.width=256;c.height=256;
     const x=c.getContext('2d');
     x.fillStyle='#7d6650';x.fillRect(0,0,256,256);
-    // 暗纹大马士革风菱形花纹 —— 必须比底色暗才看得见（原来比底色还亮 = 看不见）
+    // 暗纹大马士革风菱形花纹 —— 比底色暗，才看得见
     x.strokeStyle='rgba(40,28,18,0.55)';x.lineWidth=1.5;
     for(let gy=0;gy<4;gy++)for(let gx=0;gx<4;gx++){
       const cx=gx*64+32,cy=gy*64+32;
@@ -310,12 +311,14 @@ class CorridorScene{
     t.colorSpace=THREE.SRGBColorSpace;
     return t;
   }
+
+  /* 天花板：平板方格 */
   _ceiling(){
     const c=document.createElement('canvas');c.width=128;c.height=128;
     const x=c.getContext('2d');
     x.fillStyle='#6b6259';x.fillRect(0,0,128,128);
     x.strokeStyle='rgba(0,0,0,0.3)';
-    for(let i=0;i<4;i++){x.strokeRect(i*32+1,1,30,126);}
+    for(let i=0;i<4;i++) x.strokeRect(i*32+1,1,30,126);
     const t=new THREE.CanvasTexture(c);
     t.colorSpace=THREE.SRGBColorSpace;
     return t;
@@ -341,47 +344,120 @@ class CorridorScene{
     body.material=frontMat;
     return g;
   }
+  /* 正式证书版面（无 emoji、无口语化文案）：
+     英文小字抬头 + 中文主标题 + 兹授予 + 奖品名 + 颁发信息 + 落款印
+     惩罚项的版面转为「罚单」样式（冷调 + 编号 + 处罚措辞）。 */
   _drawCert(){
     const x=this.certCanvas.getContext('2d');
     const W=512,H=360;
+    const penalty=this.certTier==='penalty';
     const g=x.createLinearGradient(0,0,W,H);
-    g.addColorStop(0,'#fdfaf2');g.addColorStop(1,'#f0e7d0');
+    if(penalty){ g.addColorStop(0,'#f2f0ee');g.addColorStop(1,'#dcd8d4'); }
+    else { g.addColorStop(0,'#fdfaf2');g.addColorStop(1,'#f0e7d0'); }
     x.fillStyle=g;x.fillRect(0,0,W,H);
-    x.strokeStyle='#b08d48';x.lineWidth=5;x.strokeRect(22,22,W-44,H-44);
-    x.strokeStyle='rgba(176,141,72,0.45)';x.lineWidth=2;x.strokeRect(36,36,W-72,H-72);
-    x.textAlign='center';
-    x.fillStyle='#5a4628';
-    x.font='600 44px "Noto Sans SC",serif';
-    x.fillText('恭 喜 获 得',W/2,120);
-    x.font='700 66px "Noto Sans SC",serif';
-    x.fillStyle='#8c1a1a';
-    x.fillText(this.prizeName||'',W/2,215);
-    x.font='46px serif';
-    x.fillText(this.prizeEmoji||'',W/2,280);
-    x.font='24px "Noto Sans SC",serif';
-    x.fillStyle='#9c7a4a';
-    x.fillText('— 新 年 大 吉 —',W/2,325);
+
+    if(penalty){
+      /* 罚单：冷灰底 + 深红框 + 编号 + 处罚措辞 */
+      x.strokeStyle='#8c1a1a';x.lineWidth=5;x.strokeRect(20,20,W-40,H-40);
+      x.strokeStyle='rgba(140,26,26,0.4)';x.lineWidth=2;x.strokeRect(32,32,W-64,H-64);
+      x.textAlign='center';
+      x.fillStyle='#8c1a1a';
+      x.font='600 20px "Noto Sans SC",serif';
+      x.fillText('P E N A L T Y   N O T I C E',W/2,72);
+      x.fillStyle='#3a3a3a';
+      x.font='700 46px "Noto Sans SC",serif';
+      x.fillText('罚  单',W/2,132);
+      x.font='600 22px "Noto Sans SC",serif';
+      x.fillStyle='#5a5a5a';
+      x.fillText('兹证明持卡人违反活动规则，应予处罚如下：',W/2,178);
+      x.font='700 52px "Noto Sans SC",serif';
+      x.fillStyle='#8c1a1a';
+      x.fillText(this.prizeName||'',W/2,240);
+      x.strokeStyle='rgba(140,26,26,0.55)';x.lineWidth=3;
+      x.beginPath();x.moveTo(W/2-140,262);x.lineTo(W/2+140,262);x.stroke();
+      x.font='20px "Noto Sans SC",serif';
+      x.fillStyle='#6a6a6a';
+      x.fillText('本罚单由活动组委会签发，请即刻履行',W/2,296);
+      x.font='17px "Noto Sans SC",serif';
+      x.fillStyle='#8a8a8a';
+      x.fillText(`编号 ${this.certNo||'—'}    ${this.certDate||''}`,W/2,326);
+    }else{
+      x.strokeStyle='#b08d48';x.lineWidth=5;x.strokeRect(22,22,W-44,H-44);
+      x.strokeStyle='rgba(176,141,72,0.45)';x.lineWidth=2;x.strokeRect(36,36,W-72,H-72);
+      x.textAlign='center';
+      // 英文小字抬头
+      x.fillStyle='#a08050';
+      x.font='600 15px Georgia,"Times New Roman",serif';
+      x.fillText('C E R T I F I C A T E   O F   A W A R D',W/2,68);
+      x.fillStyle='#5a4628';
+      x.font='700 44px "Noto Sans SC",serif';
+      x.fillText('获 奖 证 书',W/2,124);
+      // 分隔线
+      x.strokeStyle='rgba(176,141,72,0.5)';x.lineWidth=1.5;
+      x.beginPath();x.moveTo(W/2-110,146);x.lineTo(W/2+110,146);x.stroke();
+      x.font='22px "Noto Sans SC",serif';
+      x.fillStyle='#6a5a40';
+      x.fillText('兹授予',W/2,182);
+      x.font='700 58px "Noto Sans SC",serif';
+      x.fillStyle='#8c1a1a';
+      x.fillText(this.prizeName||'',W/2,238);
+      x.font='19px "Noto Sans SC",serif';
+      x.fillStyle='#7a6a50';
+      x.fillText('在本次活动中表现优异，特发此证以资鼓励',W/2,278);
+      x.font='16px "Noto Sans SC",serif';
+      x.fillStyle='#a08a60';
+      x.fillText(`编号 ${this.certNo||'—'}`,W/2,314);
+      // 落款印（圆形印章）
+      x.save();
+      x.globalAlpha=0.75;
+      x.strokeStyle='#b03a2e';x.lineWidth=3;
+      x.beginPath();x.arc(W-96,306,30,0,Math.PI*2);x.stroke();
+      x.fillStyle='#b03a2e';
+      x.font='700 13px "Noto Sans SC",serif';
+      x.textAlign='center';
+      x.fillText('组委会',W-96,302);
+      x.font='11px "Noto Sans SC",serif';
+      x.fillText('专用章',W-96,318);
+      x.restore();
+    }
     if(this.certTex) this.certTex.needsUpdate=true;
   }
 
+  /* tier → 灯光配色（三档）
+     normal  : 暖金   —— 普通奖
+     premium : 品红   —— 大额奖
+     penalty : 血赤   —— 惩罚奖（冷调压抑 + 强烈红光）
+     壁灯（shade 的 emissive）也随 tier 变色，让整个走廊的氛围跟着结果走。 */
   setPrize(name,emoji,tier){
     this.prizeName=name;this.prizeEmoji=emoji;
+    this.certTier=tier||'normal';
+    // 证书编号与日期（正式感）
+    const d=new Date();
+    const pad=n=>String(n).padStart(2,'0');
+    this.certNo=`${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}-${String(Math.floor(Math.random()*9000)+1000)}`;
+    this.certDate=`${d.getFullYear()} 年 ${d.getMonth()+1} 月 ${d.getDate()} 日`;
     this._drawCert();
     this.certTex.needsUpdate=true;
-    // 大额奖：证书正面泛品红/酒红光（射灯+环境+证书材质自发光同步）
-    this.certTier=tier||'normal';
+
+    const P={
+      normal :{emissive:0x2a2418,ei:0.5, spot:0xffdf9e,base:0xff9a50,glow:0xffc070,lamp:0xffb865,lampEI:1.35},
+      premium:{emissive:0x3a1020,ei:0.65,spot:0xE91E63,base:0xC2185B,glow:0xAD1457,lamp:0xff5a9e,lampEI:1.7},
+      penalty:{emissive:0x2a0a0a,ei:0.8, spot:0xd32029,base:0x8b0000,glow:0xb00000,lamp:0xff2a1a,lampEI:2.0}
+    };
+    const P2=P[this.certTier]||P.normal;
     if(this._frontMat){
-      this._frontMat.emissive.set(this.certTier==='premium'?0x3a1020:0x2a2418);
-      this._frontMat.emissiveIntensity=this.certTier==='premium'?0.65:0.5;
+      this._frontMat.emissive.set(P2.emissive);
+      this._frontMat.emissiveIntensity=P2.ei;
     }
-    if(this.certTier==='premium'){
-      this.spot.color.set(0xE91E63);            // 品红射灯
-      this.baseLight.color.set(0xC2185B);
-      this.endGlow.color.set(0xAD1457);
-    }else{
-      this.spot.color.set(0xffdf9e);            // 暖金
-      this.baseLight.color.set(0xff9a50);
-      this.endGlow.color.set(0xffc070);
+    this.spot.color.set(P2.spot);
+    this.baseLight.color.set(P2.base);
+    this.endGlow.color.set(P2.glow);
+    // 壁灯罩色随 tier（每盏灯有独立材质克隆，逐个设置）
+    this.lampColor=P2.lamp;
+    this.lampEmissiveBase=P2.lampEI;
+    for(const L of this.lamps){
+      L.lamp.material.color.set(P2.lamp);
+      L.lamp.material.emissive.set(P2.lamp);
     }
   }
 
@@ -501,13 +577,20 @@ class CorridorScene{
       anyLit=Math.max(anyLit,lit);
       const f=0.88+0.12*Math.sin(t*7+L.flicker)+0.05*Math.sin(t*23+L.flicker*2);
       // 光池方案：灯具本体用 emissive 表现亮/灭（零光源开销）
-      L.lamp.material.emissiveIntensity=1.35*L.dim*f*lit;
+      L.lamp.material.emissiveIntensity=(this.lampEmissiveBase||1.35)*L.dim*f*lit;
       L.lit=lit; L.flick=f;          // 供光池同步（灯罩亮 → 光晕也亮）
     }
     // 环境光跟随已点亮范围
     // 下限不能太低：0.05 时走廊前段近乎全黑，用户会以为「卡住/黑屏」。
     // 0.14 足以让墙线可见，又不破坏「黑暗中走向尽头」的悬念。
     this.ambLight.intensity=0.22+0.30*anyLit;
+    // 惩罚档：环境光偏冷赤 → 整个走廊笼罩在血色里
+    if(this.certTier==='penalty'){
+      this.ambLight.color.set(0x3a1414);
+      this.ambLight.intensity*=0.85;
+    }else{
+      this.ambLight.color.set(0x2a1c10);
+    }
     // 把点亮状态回写给光池（灯罩亮 → 对应光晕也亮）
     if(this.wallPairs){
       for(const pair of this.wallPairs){
@@ -570,6 +653,13 @@ class CorridorScene{
         this.keyLight.target.updateMatrixWorld();
         const near=Math.min(Math.max(-camZ/this.LEN,0),1);
         this.keyLight.intensity=1.15*(1-0.45*near);   // 平行光无衰减，是保证前方可见的底线
+        // 惩罚档：主光转冷赤且更暗（压抑感）
+        if(this.certTier==='penalty'){
+          this.keyLight.color.set(0xff6a5a);
+          this.keyLight.intensity*=0.72;
+        }else{
+          this.keyLight.color.set(0xffc890);
+        }
       }
       /* 尽头引导光：随相机接近逐渐增强 ——
          黑暗的走廊尽头始终有一团暖光作为「目标」，
