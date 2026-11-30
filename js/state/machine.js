@@ -42,7 +42,23 @@ const STATES={
     enter(m){
       $('rainHint').textContent='';
       $('rainVideoStage').style.display='block';
+      // 横屏提示：仅竖屏时显示（横屏本身就更适配 1280x720 素材）
+      const tip=$('rotateTip');
+      tip.classList.remove('hidden');
+      tip.style.display=innerWidth>innerHeight?'none':'flex';
+      // 提示关闭后，若视频还没在播，把「点一下播放」顶上来，
+      // 否则用户关掉提示就不知道还需要点一下
+      tip.addEventListener('click',()=>{
+        setTimeout(()=>{
+          if(m.phase==='video'&&v.paused&&!$('rainHint').textContent){
+            $('rainHint').textContent='点一下播放';
+          }
+        },60);
+      },{once:true});
       const v=$('rainVideo');
+      // 先解绑上一轮的 onended —— 上一轮视频结束会触发 transition('walk')，
+      // 若残留则本轮刚开始就被跳过（流程错乱）
+      v.onended=null;
       // currentTime 在元数据未就绪时抛 InvalidStateError，会中断整个 enter()
       // → 后续 play() 永不执行（无画面无声）。必须包 try，且在 canplay 后再定位。
       try{ v.currentTime=0; }catch(e){}
@@ -164,6 +180,8 @@ const STATES={
       clearTimeout(m._videoAssistTimer);
       clearTimeout(m._videoRetryTimer);
       m._videoRetryTimer=null;
+      $('rotateTip').classList.add('hidden');
+      $('rotateTip').style.display='none';
       $('rainVideoStage').style.zIndex='52';
       $('rainVideoStage').style.opacity='1';
       m.letter.setPrize(m.prize.name,m.prize.emoji,m.prize.tier);
