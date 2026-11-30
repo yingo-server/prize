@@ -127,6 +127,7 @@ export class MockDocument {
   static knownIds = new Set([
     'rainGL', 'rainVideoStage', 'rainVideo', 'rainLetterStage', 'letterGL',
     'topbar', 'settingsBtn', 'popMask', 'settingsPop', 'soundToggle',
+    'banPenaltyToggle', 'skipVideoToggle',
   ]);
 
   constructor() {
