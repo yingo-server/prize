@@ -556,10 +556,11 @@ await group('F. 动作层 state/actions.js（定奖链路）', async t => {
     eq(h.rain.switchCount, 0);
     ok(!document.getElementById('rainHint'), '提示文字元素应已移除');
   });
-  await t.test('F10 tear() 会把 prize 交给证书层（walk 阶段取到 name/emoji/tier）', async () => {
+  await t.test('F10 tear() 会把 prize 交给证书层（auto 撕开排除惩罚 → tier 稳定）', async () => {
     const h = makeHost();
     h.machine.transition('focus');
-    await Actions.tear(h);
+    // auto=true 排除惩罚项 → tier 只可能是 premium/normal，无随机 flaky
+    await Actions.tear(h, { auto: true });
     ok(h.prize && h.prize.name, 'prize 未生成');
     ok(['premium', 'normal'].indexOf(h.prize.tier) >= 0, 'tier 非法: ' + h.prize.tier);
   });
