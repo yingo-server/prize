@@ -190,8 +190,18 @@ const STATES={
       SFX.roar();                            // 启动轰鸣
       const isPenalty=m.prize&&m.prize.tier==='penalty';
       SFX.setAmbientDark(isPenalty);          // 惩罚 → 小调音阶（阴森）
-      SFX.startAmbient();                      // 走廊段恢复铺乐
-      SFX.setAmbientGain(isPenalty?0.45:0.6);
+      if(isPenalty){
+        // 惩罚走廊：恐怖音景（心跳+耳语+刮擦），ambient 仅作底噪
+        SFX.setAmbientGain(0.2);
+        SFX.startAmbient();
+        SFX.startHorror();
+        SFX.startHorrorSub();
+        m.letter.onSpeed=sp=>SFX.setHorrorTension(sp/2.2);
+      }else{
+        SFX.startAmbient();                      // 走廊段恢复铺乐
+        SFX.setAmbientGain(0.6);
+        m.letter.onSpeed=sp=>SFX.setAmbientSpeed(sp/2.2);
+      }
       m.letter.onSpeed=sp=>SFX.setAmbientSpeed(sp/2.2);
       m.letter.onSpotStart=()=>SFX.buzz();
       m.letter.onSpotFull=()=>SFX.snap();
