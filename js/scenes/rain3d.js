@@ -6,10 +6,13 @@ class RainScene3D{
   constructor(canvas){
     this.canvas=canvas;
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true});
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    // 像素比上限 1.5：DPR 2 时缓冲 750x1624，是 DPR 1.5 的 1.78 倍像素量。
+    // 移动端 GPU 填充率是首要瓶颈，1.5 在观感上几乎无损。
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
     this.renderer.setSize(innerWidth,innerHeight);
-    this.renderer.shadowMap.enabled=true;
-    this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+    // 红包雨**不开阴影**：红包悬浮在空中，没有承接面 → 阴影不可见，
+    // 但 shadowMap 会给每个受光物体多加一次深度渲染 pass（纯浪费）。
+    this.renderer.shadowMap.enabled=false;
     this.renderer.toneMapping=THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure=1.05;
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -32,7 +35,12 @@ class RainScene3D{
     this.scene.add(fill);
 
     /* 红包几何+材质（程序化纹理，与走廊信封同色系） */
+    /* 红包几何：BoxGeometry 默认带 6 个材质组（每面一组），
+       20 个红包 × 6 组 = 120 次 draw call —— 移动端是实打实的开销。
+       红包厚度只有 0.07，侧面几乎看不见，
+       故清掉分组改用单材质：20 个红包 = 20 次 draw call。 */
     this.envGeo=new THREE.BoxGeometry(0.9,1.26,0.07);
+    this.envGeo.clearGroups();
     this.envMats=this._envMaterials();
     this.items=[];
     this.switchCount=0;
@@ -84,9 +92,9 @@ class RainScene3D{
     }
     const tex=new THREE.CanvasTexture(c);
     tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;
-    const front=new THREE.MeshStandardMaterial({map:tex,roughness:0.5,metalness:0.18});
-    const side=new THREE.MeshStandardMaterial({color:0xa82018,roughness:0.62,metalness:0.12});
-    return [side,side,side,side,front,side];   // Box: +x -x +y -y +z -z
+    // 单材质：正面用带纹理的材质，侧面厚度 0.07 视觉上无差别
+    const front=new THREE.MeshStandardMaterial({map:tex,roughness:0.55,metalness:0.12});
+    return front;
   }
 
   /* 列布局红包，奇数列向下偶数列向上，三层纵深 */
