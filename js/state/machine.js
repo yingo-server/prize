@@ -13,9 +13,7 @@ import { $ } from './dom.js?v=100';
 const STATES={
   rain:{
     enter(m){
-      $('rainHint').textContent='点红包';
       $('rainGL').style.display='';
-      $('letterHint').textContent='';
       $('rainVideoStage').style.display='none';
       $('rainLetterStage').style.display='none';
       m.rain.start();
@@ -35,26 +33,11 @@ const STATES={
   },
   tearing:{
     enter(m){
-      $('rainHint').textContent='';
     }
   },
   video:{
     enter(m){
-      $('rainHint').textContent='';
       $('rainVideoStage').style.display='block';
-      // 横屏提示：仅竖屏时显示（横屏本身就更适配 1280x720 素材）
-      const tip=$('rotateTip');
-      tip.classList.remove('hidden');
-      tip.style.display=innerWidth>innerHeight?'none':'flex';
-      // 提示关闭后，若视频还没在播，把「点一下播放」顶上来，
-      // 否则用户关掉提示就不知道还需要点一下
-      tip.addEventListener('click',()=>{
-        setTimeout(()=>{
-          if(m.phase==='video'&&v.paused&&!$('rainHint').textContent){
-            $('rainHint').textContent='点一下播放';
-          }
-        },60);
-      },{once:true});
       const v=$('rainVideo');
       // 先解绑上一轮的 onended —— 上一轮视频结束会触发 transition('walk')，
       // 若残留则本轮刚开始就被跳过（流程错乱）
@@ -84,6 +67,33 @@ const STATES={
          「视频声音被 WebAudio 覆盖」。让原声独占，走廊段再恢复铺乐。 */
       SFX.stopAmbient();
       SFX.setAmbientGain(0);
+      /* 惩罚奖：视频**倒放** + 惩罚音乐（不是无声跳过，是明确的「倒退」信号）
+         HTMLMediaElement 不支持倒放，需手动递减 currentTime。
+         倒放时元素静音（倒放音频是刺耳的噪声），只保留音乐与惩罚音。 */
+      if(m.prize&&m.prize.tier==='penalty'){
+        v.muted=true;
+        // 惩罚段要有音乐（ambient 用更暗的调），不能只有惩罚音
+        SFX.setAmbientDark(true);
+        SFX.startAmbient();
+        SFX.setAmbientSpeed(0.25);
+        SFX.setAmbientGain(0.35);
+        SFX.punish();
+        let ct=v.duration||6;
+        const step=()=>{
+          if(m.phase!=='video') return;
+          ct-=0.05*1.0;                       // 倒放速度（每 50ms 回退 0.05s）
+          if(ct<=0){ ct=0; m.machine.transition('walk'); return; }
+          try{ v.currentTime=ct; }catch(e){}
+          m._revTimer=setTimeout(step,50);
+        };
+        /* 倒放不依赖 play() 成功：
+           HTMLMediaElement 只要 readyState>=1 就能 seek currentTime，
+           即使 play() 被自动播放策略拒绝也能逐帧倒退显示画面。
+           这样惩罚倒放在任何环境下都能看到，不会静默跳过。 */
+        try{ v.play().catch(()=>{}); }catch(e){}
+        setTimeout(step,50);
+        return;
+      }
       v.onended=()=>m.machine.transition('walk');
       // 已在 tear 的用户手势内解锁（muted=false 已建立有声播放权限）。
       // 此处若仍失败则重试一次；绝不改成 muted=true —— 那会让视频彻底无声。
@@ -94,15 +104,13 @@ const STATES={
       // 展示「点一下播放」提示，把播放交给用户的下一次手势（可信事件必成功）。
       // 不能静默跳过 —— 视频是流程的核心环节。
       const needGesture=()=>{
-        $('rainHint').textContent='点一下播放';
-        let done=false;
+          let done=false;
         const onTap=()=>{
           // 阶段守卫：removeEventListener 只能阻止后续事件，
           // 无法撤销已进入队列的回调
           if(done||m.phase!=='video') return;
           done=true;
-          $('rainHint').textContent='';
-          v.muted=false; v.volume=1;
+              v.muted=false; v.volume=1;
           const p=v.play();
           if(p&&p.then) p.then(showIt).catch(()=>{ m.machine.transition('walk'); });
           else showIt();
@@ -118,8 +126,7 @@ const STATES={
         const fallbackTimer=setTimeout(()=>{
           if(done) return;
           done=true;
-          $('rainHint').textContent='';
-          $('rainVideoStage').removeEventListener('pointerdown',onTap,true);
+              $('rainVideoStage').removeEventListener('pointerdown',onTap,true);
           m._videoAssistHandler=null;
           // 阶段守卫：已离开 video 就不该再播放
           if(m.phase!=='video') return;
@@ -179,16 +186,18 @@ const STATES={
       }
       clearTimeout(m._videoAssistTimer);
       clearTimeout(m._videoRetryTimer);
+      clearTimeout(m._revTimer);
       m._videoRetryTimer=null;
-      $('rotateTip').classList.add('hidden');
-      $('rotateTip').style.display='none';
+      m._revTimer=null;
       $('rainVideoStage').style.zIndex='52';
       $('rainVideoStage').style.opacity='1';
       m.letter.setPrize(m.prize.name,m.prize.emoji,m.prize.tier);
       m.letter.show();
       SFX.roar();                            // 启动轰鸣
-      SFX.startAmbient();                     // 走廊段恢复铺乐
-      SFX.setAmbientGain(0.6);
+      const isPenalty=m.prize&&m.prize.tier==='penalty';
+      SFX.setAmbientDark(isPenalty);          // 惩罚 → 小调音阶（阴森）
+      SFX.startAmbient();                      // 走廊段恢复铺乐
+      SFX.setAmbientGain(isPenalty?0.45:0.6);
       m.letter.onSpeed=sp=>SFX.setAmbientSpeed(sp/2.2);
       m.letter.onSpotStart=()=>SFX.buzz();
       m.letter.onSpotFull=()=>SFX.snap();
@@ -208,13 +217,9 @@ const STATES={
     enter(m){
       // 清掉 walk 阶段残留的「请稍候…」定时器，避免它抹掉本阶段的恭喜文案
       clearTimeout(m._hintTimer);
-      // 本阶段的提示走 letterHint，rainHint 必须清空
-      // （否则两层提示同时显示，用户看到重复且矛盾的文字）
-      $('rainHint').textContent='';
       // 不用 snap：射灯全亮时（e>0.92）已经响过一次 snap，
       // 背靠背两次高频噪声像「卡壳」。这里用上行三音的 arrive 更合适。
       SFX.arrive();
-      $('letterHint').textContent='恭喜！点击任意处再来一次';
     }
   }
 };
