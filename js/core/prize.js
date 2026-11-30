@@ -15,6 +15,15 @@ const Prize={
     if(p) return p;
     // 库存全部耗尽 → 兜底一个「谢谢参与」（非惩罚，不占库存）
     return {name:'谢谢参与',weight:1,stock:0,isPenalty:false,tier:'normal'};
+  },
+
+  /** 必中惩罚（调试开关用）：只从惩罚项里抽（仍扣库存）。
+      惩罚池为空（库存耗尽）时返回 null → 调用方走兜底。 */
+  drawPenalty(){
+    const p=Config.drawPenalty();
+    if(p) return p;
+    // 惩罚库存也耗尽 → 仍然给出惩罚语义的兜底（调试工具不该「失效」）
+    return {name:'扣除 5 元权益',weight:1,stock:0,isPenalty:true,tier:'penalty'};
   }
 };
 export {Prize};
