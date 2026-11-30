@@ -1,0 +1,56 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 语法检查（node --check 所有 JS）
+        run: |
+          for f in js/rain.js js/core/*.js js/state/*.js js/scenes/*.js; do
+            node --check "$f" || exit 1
+          done
+          echo "语法检查通过"
+
+      - name: 跑测试（主套件 + YAML 专项）
+        run: |
+          node dev/tests.mjs
+          node dev/tests-yaml.mjs
+
+      - name: 打包发布产物（不构建、不转码，只收集源文件）
+        run: |
+          mkdir -p dist
+          cp index.html config.yaml config.json dist/
+          cp -r css js rain dist/
+          # dev/ 只在仓库里用于开发验证，不进产物
+          rm -rf dist/js/dev
+          # 归档：SOURCE_DATE_EPOCH 保证可复现
+          export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          tar --sort=name --mtime="@${SOURCE_DATE_EPOCH}" --owner=0 --group=0 --numeric-owner \
+              -czf redpacket-dist.tar.gz -C dist .
+          sha256sum redpacket-dist.tar.gz
+
+      - name: 创建 Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: redpacket-dist.tar.gz
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
