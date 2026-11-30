@@ -32,6 +32,8 @@ const App={
     }catch(e){}
     this.rain=new RainScene3D($('rainGL'));
     this.letter=new CorridorScene($('letterGL'));
+    // 预编译三档走廊贴图（血泪/血印/普通），启动时一次烘好
+    try{ this.letter.precompileTextures(); }catch(e){}
     this.machine=new Machine(this);
     this.rain.start();
     this.bind();
