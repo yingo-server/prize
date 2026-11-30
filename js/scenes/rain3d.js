@@ -35,12 +35,20 @@ class RainScene3D{
     this.scene.add(fill);
 
     /* 红包几何+材质（程序化纹理，与走廊信封同色系） */
-    /* 红包几何：BoxGeometry 默认带 6 个材质组（每面一组），
+    /* 红包几何：BoxGeometry 默认 6 个材质组（每面一组），
        20 个红包 × 6 组 = 120 次 draw call —— 移动端是实打实的开销。
-       红包厚度只有 0.07，侧面几乎看不见，
-       故清掉分组改用单材质：20 个红包 = 20 次 draw call。 */
+       折中：只分 2 组（正面 / 其余五面）→ 20 个红包 = 40 次 draw call。
+       比 120 少 2/3，又保住正面纹理与侧面的纯色质感。 */
+    /* BoxGeometry 的索引按面顺序排列：+X(0-1) -X(2-3) +Y(4-5)
+       -Y(6-7) +Z(8-9) -Z(10-11)，每面 6 个索引。
+       正面(+Z)=索引 8..11 → 单独一组用带纹理材质；
+       其余五面合并为另一组用纯色材质。
+       结果：20 个红包 × 2 组 = 40 次 draw call（原来 120 次）。 */
     this.envGeo=new THREE.BoxGeometry(0.9,1.26,0.07);
     this.envGeo.clearGroups();
+    this.envGeo.addGroup(8,6,1);          // 组1 = 正面(+Z)，带纹理
+    this.envGeo.addGroup(0,8,0);          // 组0 = +X/-X/+Y/-Y，纯色
+    this.envGeo.addGroup(14,6,0);         // 组0 += -Z(-Z)，纯色
     this.envMats=this._envMaterials();
     this.items=[];
     this.switchCount=0;
@@ -92,9 +100,10 @@ class RainScene3D{
     }
     const tex=new THREE.CanvasTexture(c);
     tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;
-    // 单材质：正面用带纹理的材质，侧面厚度 0.07 视觉上无差别
-    const front=new THREE.MeshStandardMaterial({map:tex,roughness:0.55,metalness:0.12});
-    return front;
+    // 两个材质：正面（带纹理）/ 侧面（纯色深红）
+    const front=new THREE.MeshStandardMaterial({map:tex,roughness:0.52,metalness:0.14});
+    const side=new THREE.MeshStandardMaterial({color:0x8e1612,roughness:0.72,metalness:0.05});
+    return [side,front];
   }
 
   /* 列布局红包，奇数列向下偶数列向上，三层纵深 */
