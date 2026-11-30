@@ -1,7 +1,10 @@
 /* ============================================================
    core/prize.js — 定奖层（唯一职责：按规则抽出一个奖品）
-   规则：banPenalty 或 switched（切换过一次）时排除惩罚项；
-        非惩罚且 weight<=15 标记 tier='premium'（大额奖，灯光变色）
+   规则（唯一入口，三档 tier）：
+     - isPenalty            → tier='penalty'（血红灯光 + 罚单 + 视频倒放）
+     - 非惩罚且 weight<=15  → tier='premium'（品红灯光）
+     - 其余                 → tier='normal'（暖金灯光）
+     - banPenalty（设置/自动撕开）或 switched（切换过红包）→ 排除惩罚项
    ============================================================ */
 import { Config } from './config.js?v=100';
 
