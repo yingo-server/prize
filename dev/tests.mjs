@@ -169,9 +169,11 @@ await group('C. 配置加载 core/config.js', async t => {
   await t.test('C3 Promise 一定会 settle（不会永久 pending）', async () => {
     await withTimeout(Config.load(), 1000, 'Config.load()');
   });
-  await t.test('C4 加载成功后奖池来自 config.json 且 ready=true', async () => {
+  await t.test('C4 加载成功后奖池来自 config.yaml 且 ready=true', async () => {
     await Config.load();
     eq(Config.ready, true, 'Config.ready 未置位');
+    ok(/^config\.yaml\?_t=\d+$/.test(MockXHR.instances[0].url || ''),
+      'config.yaml 请求缺时间戳 cache-buster: ' + (MockXHR.instances[0] && MockXHR.instances[0].url));
     eq(Config.prizes.length, REAL_PRIZES.length);
     eq(Config.prizes[1].name, '5 元现金红包');
     eq(Config.prizes[3].isPenalty, true);
