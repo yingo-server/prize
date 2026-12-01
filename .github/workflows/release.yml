@@ -35,7 +35,7 @@ jobs:
       - name: 打包发布产物（不构建、不转码，只收集源文件）
         run: |
           mkdir -p dist
-          cp index.html config.yaml config.json dist/
+          cp index.html config.yaml dist/
           cp -r css js rain dist/
           # dev/ 只在仓库里用于开发验证，不进产物
           rm -rf dist/js/dev
