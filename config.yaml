@@ -3,7 +3,11 @@
 #   name       奖品名称（必填）
 #   weight     权重（必填，正浮点数）—— 概率按 weight × stock 综合计算
 #   stock      库存数量（必填）—— 抽中一次扣 1，扣到 0 后不再参与抽奖；-1 = 无限库存
-#   isPenalty  是否为惩罚奖（必填，true/false）—— 惩罚奖触发血红灯光 + 罚单 + 视频倒放
+#   grade      档位（必填）—— 0=惩罚 1=小奖 2=中奖 3=大奖
+#                 设置面板按档勾选决定奖池；走廊灯光按档变色：
+#                 0 血红(恐怖走廊) / 1 暖金 / 2 翡翠青 / 3 品红
+#   isPenalty  是否为惩罚奖（必填，true/false）—— grade=0 的快捷标记，
+#                 触发血红灯光 + 罚单 + 视频倒放（grade 与 isPenalty 需保持一致）
 #
 # 概率计算示例：A(weight=50,stock=999) 的份额 = 49950，
 #                B(weight=15,stock=3) 的份额 = 45，
@@ -13,21 +17,26 @@
 
 prizes:
   - name: 谢谢参与
-    weight: 50
-    stock: 999
-    isPenalty: false
-
-  - name: 5 元现金红包
-    weight: 25
-    stock: 20
-    isPenalty: false
-
-  - name: 10 元现金红包
-    weight: 15
+    weight: 1
     stock: 10
     isPenalty: false
+    grade: 1
+
+  - name: 5 元现金红包
+    weight: 1
+    stock: 10
+    isPenalty: false
+    grade: 2
+
+  - name: 10 元现金红包
+    weight: 1
+    stock: 10
+    isPenalty: false
+    grade: 3
 
   - name: 扣除 5 元权益
-    weight: 10
-    stock: 30
+    weight: 1
+    stock: 10
     isPenalty: true
+    grade: 0
+
