@@ -3,9 +3,9 @@
    状态：rain → focus → video → walk → letter → (restart→rain)
    所有转移通过 transition(to) 统一入口，附带进入动作
    ============================================================ */
-import { SFX } from '../core/sfx.js?v=100';
-import { Actions } from './actions.js?v=100';
-import { $ } from './dom.js?v=100';
+import { SFX } from '../core/sfx.js?v=101';
+import { Actions } from './actions.js?v=101';
+import { $ } from './dom.js?v=101';
 
 /* 状态表：进入动作集中管理 */
 const STATES={
