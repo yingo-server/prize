@@ -311,15 +311,18 @@ class CorridorScene{
      纹理生成器（全部走 texFromCanvas 预编译缓存）
      key 含 tier，切换 tier 只换 map，不重画 canvas。
      恐怖档（penalty）：血泪墙纸 + 血印地板 + 污渍天花板。
+     plus 档（中奖）：冷调墙纸/地板，配合翡翠青灯光。
      ============================================================ */
   _texFloor(tier){
     return texFromCanvas(THREE,`floor:${tier}`,512,512,(x,w,h)=>{
       const horror=tier==='penalty';
-      const base=horror?'#4a3220':'#6f4726';
+      // plus 档：地板偏冷褐色（灯光是翡翠青，暖褐底会被照成脏绿）
+      const plus=tier==='plus';
+      const base=horror?'#4a3220':(plus?'#5e4a2e':'#6f4726');
       x.fillStyle=base;x.fillRect(0,0,w,h);
       for(let i=0;i<8;i++){
         const py=i*64,shade=0.86+((i*53)%9)/60;
-        const R=horror?74:111, G=horror?47:71, B=horror?28:38;
+        const R=horror?74:plus?94:111, G=horror?47:plus?74:71, B=horror?28:plus?46:38;
         x.fillStyle=`rgb(${R*shade|0},${G*shade|0},${B*shade|0})`;
         x.fillRect(0,py,w,62);
         x.fillStyle='rgba(0,0,0,0.5)';x.fillRect(0,py+62,w,2);
@@ -361,7 +364,8 @@ class CorridorScene{
   _texWall(tier){
     return texFromCanvas(THREE,`wall:${tier}`,512,512,(x,w,h)=>{
       const horror=tier==='penalty';
-      x.fillStyle=horror?'#6a4a3a':'#7d6650';x.fillRect(0,0,w,h);
+      const plus=tier==='plus';
+      x.fillStyle=horror?'#6a4a3a':(plus?'#5f5d4c':'#7d6650');x.fillRect(0,0,w,h);
       // 竖细条纹（墙纸质感）
       x.fillStyle='rgba(0,0,0,0.16)';
       for(let i=0;i<16;i++) x.fillRect(i*32,0,10,h);
@@ -422,7 +426,7 @@ class CorridorScene{
   }
   _texCeil(tier){
     return texFromCanvas(THREE,`ceil:${tier}`,128,128,(x,w,h)=>{
-      x.fillStyle=tier==='penalty'?'#3a2a22':'#6b6259';x.fillRect(0,0,w,h);
+      x.fillStyle=tier==='penalty'?'#3a2a22':(tier==='plus'?'#4e5449':'#6b6259');x.fillRect(0,0,w,h);
       x.strokeStyle='rgba(0,0,0,0.3)';
       for(let i=0;i<4;i++) x.strokeRect(i*32+1,1,30,h-2);
       if(tier==='penalty'){
@@ -482,9 +486,9 @@ class CorridorScene{
     return t;
   }
 
-  /** 预编译三档贴图（启动时或阶段切换前调用） */
+  /** 预编译四档贴图（启动时或阶段切换前调用） */
   precompileTextures(){
-    for(const tier of ['normal','premium','penalty']){
+    for(const tier of ['normal','plus','premium','penalty']){
       this._texFloor(tier);this._texWall(tier);this._texCeil(tier);
     }
   }
@@ -595,9 +599,10 @@ class CorridorScene{
     if(this.certTex) this.certTex.needsUpdate=true;
   }
 
-  /* tier → 灯光配色（三档）
-     normal  : 暖金   —— 普通奖
-     premium : 品红   —— 大额奖
+  /* tier → 灯光配色（四档）
+     normal  : 暖金   —— 小奖（grade 1）
+     plus    : 翡翠青 —— 中奖（grade 2）
+     premium : 品红   —— 大奖（grade 3）
      penalty : 血赤   —— 惩罚奖（冷调压抑 + 强烈红光）
      壁灯（shade 的 emissive）也随 tier 变色，让整个走廊的氛围跟着结果走。 */
   setPrize(name,emoji,tier){
@@ -616,6 +621,7 @@ class CorridorScene{
 
     const P={
       normal :{emissive:0x2a2418,ei:0.5, spot:0xffdf9e,base:0xff9a50,glow:0xffc070,lamp:0xffb865,lampEI:1.35},
+      plus   :{emissive:0x0e2a22,ei:0.58,spot:0x2ee6a8,base:0x0f9d6c,glow:0x17b877,lamp:0x37e0a0,lampEI:1.55},
       premium:{emissive:0x3a1020,ei:0.65,spot:0xE91E63,base:0xC2185B,glow:0xAD1457,lamp:0xff5a9e,lampEI:1.7},
       penalty:{emissive:0x2a0a0a,ei:0.8, spot:0xd32029,base:0x8b0000,glow:0xb00000,lamp:0xff2a1a,lampEI:2.0}
     };
@@ -639,8 +645,12 @@ class CorridorScene{
     }
     // 点光源本身也转红（否则墙面被照成暖橙，盖过血红氛围）
     if(this.pool) for(const p of this.pool) p.color.set(P2.lamp);
-    this.keyLight.color.set(P2.spot===0xd32029?0xff6a5a:0xffc890);
-    this.ambLight.color.set(this.certTier==='penalty'?0x2a0c0c:0x2a1c10);
+    this.keyLight.color.set(
+      P2.spot===0xd32029?0xff6a5a:
+      P2.spot===0x2ee6a8?0x9fe8cf:      // plus 档主光偏冷白绿，保墙面还原色
+      0xffc890);
+    this.ambLight.color.set(this.certTier==='penalty'?0x2a0c0c:
+      this.certTier==='plus'?0x10241c:0x2a1c10);
   }
 
   /* ---- 对外控制 ---- */
@@ -767,9 +777,12 @@ class CorridorScene{
     // 0.14 足以让墙线可见，又不破坏「黑暗中走向尽头」的悬念。
     this.ambLight.intensity=0.22+0.30*anyLit;
     // 惩罚档：环境光偏冷赤 → 整个走廊笼罩在血色里
+    // plus 档：环境光偏冷青绿，与翡翠青灯光呼应
     if(this.certTier==='penalty'){
       this.ambLight.color.set(0x3a1414);
       this.ambLight.intensity*=0.85;
+    }else if(this.certTier==='plus'){
+      this.ambLight.color.set(0x142e24);
     }else{
       this.ambLight.color.set(0x2a1c10);
     }
@@ -835,10 +848,12 @@ class CorridorScene{
         this.keyLight.target.updateMatrixWorld();
         const near=Math.min(Math.max(-camZ/this.LEN,0),1);
         this.keyLight.intensity=1.15*(1-0.45*near);   // 平行光无衰减，是保证前方可见的底线
-        // 惩罚档：主光转冷赤且更暗（压抑感）
+        // 惩罚档：主光转冷赤且更暗（压抑感）；plus 档转冷青绿
         if(this.certTier==='penalty'){
           this.keyLight.color.set(0xff6a5a);
           this.keyLight.intensity*=0.72;
+        }else if(this.certTier==='plus'){
+          this.keyLight.color.set(0x9fe8cf);
         }else{
           this.keyLight.color.set(0xffc890);
         }
