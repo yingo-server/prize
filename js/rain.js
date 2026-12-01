@@ -4,16 +4,18 @@
         state/machine(状态机) state/actions(动作)
         scenes/rain3d(红包雨) scenes/corridor(走廊)
    ============================================================ */
-import { RainScene3D } from './scenes/rain3d.js?v=100';
-import { CorridorScene } from './scenes/corridor.js?v=100';
-import { SFX } from './core/sfx.js?v=100';
-import { Config } from './core/config.js?v=100';
-import { Machine } from './state/machine.js?v=100';
-import { $ } from './state/dom.js?v=100';
-import { Actions } from './state/actions.js?v=100';
+import { RainScene3D } from './scenes/rain3d.js?v=101';
+import { CorridorScene } from './scenes/corridor.js?v=101';
+import { SFX } from './core/sfx.js?v=101';
+import { Config } from './core/config.js?v=101';
+import { Machine } from './state/machine.js?v=101';
+import { $ } from './state/dom.js?v=101';
+import { Actions } from './state/actions.js?v=101';
 
 const App={
   phase:'rain',prize:null,switchCount:0,banPenalty:false,skipVideo:false,
+  // 档位勾选（奖池过滤）：[含惩罚,含小奖,含中奖,含大奖]，默认全开
+  grades:[true,true,true,true],
   rain:null,letter:null,machine:null,
 
   init(){
@@ -24,17 +26,28 @@ const App={
       this.banPenalty=!!s.banPenalty;
       this.forcePenalty=!!s.forcePenalty;
       this.skipVideo=!!s.skipVideo;
+      // 旧版本只存 banPenalty → 映射为「惩罚档关闭」；新版本存 grades 数组
+      if(Array.isArray(s.grades)&&s.grades.length===4){
+        this.grades=s.grades.map(x=>!!x);
+      }else{
+        this.grades=[!this.banPenalty,true,true,true];
+      }
+      // 旧 banPenalty 开关已由档位勾选替代：关闭惩罚档时同步勾选态
+      this.banPenalty=!this.grades[0];
       if(s.muted!==undefined){
         $('soundToggle').checked=!s.muted;
         SFX.setMuted(!!s.muted);
       }
-      $('banPenaltyToggle').checked=this.banPenalty;
+      for(let i=0;i<4;i++){
+        const el=$('grade'+i+'Toggle');
+        if(el) el.checked=!!this.grades[i];
+      }
       $('forcePenaltyToggle').checked=this.forcePenalty;
       $('skipVideoToggle').checked=this.skipVideo;
     }catch(e){}
     this.rain=new RainScene3D($('rainGL'));
     this.letter=new CorridorScene($('letterGL'));
-    // 预编译三档走廊贴图（血泪/血印/普通），启动时一次烘好
+    // 预编译四档走廊贴图（血泪/血印/普通/plus），启动时一次烘好
     try{ this.letter.precompileTextures(); }catch(e){}
     this.machine=new Machine(this);
     this.rain.start();
@@ -79,12 +92,17 @@ const App={
       else this.syncAmbient();
       this.saveSettings();
     });
-    // 禁用惩罚奖：整局排除惩罚项（与「切换后门」语义一致）
-    $('banPenaltyToggle').addEventListener('change',()=>{
-      SFX.click();
-      this.banPenalty=$('banPenaltyToggle').checked;
-      this.saveSettings();
-    });
+    // 档位勾选：勾选 = 该档进入奖池（替代旧的「禁用惩罚奖」单开关）。
+    // 「惩罚」档勾掉等价于旧 banPenalty；banPenalty 字段仍同步维护，
+    // 供 auto 撕开等旧语义路径引用
+    for(let i=0;i<4;i++){
+      $('grade'+i+'Toggle').addEventListener('change',()=>{
+        SFX.click();
+        this.grades[i]=$('grade'+i+'Toggle').checked;
+        this.banPenalty=!this.grades[0];   // 惩罚档勾选态镜像到旧字段
+        this.saveSettings();
+      });
+    }
     // 跳过视频动画：撕开后直接进走廊（仍会定奖）
     $('skipVideoToggle').addEventListener('change',()=>{
       SFX.click();
@@ -167,7 +185,7 @@ const App={
     try{
       localStorage.setItem('rainSettings',JSON.stringify({
         muted:SFX.muted(),
-        banPenalty:this.banPenalty,
+        grades:this.grades,
         skipVideo:this.skipVideo,
         forcePenalty:this.forcePenalty
       }));
