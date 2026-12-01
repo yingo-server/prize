@@ -19,6 +19,9 @@ h1{font-size:19px;margin-bottom:4px;color:#ffd27f}
 .f-name{flex:2;min-width:120px}
 .f-num{width:86px}
 .f-pen{display:flex;align-items:center;gap:5px;font-size:13px;color:#c9b896;cursor:pointer}
+.f-grade{background:#0f0b07;border:1px solid #3a2e1e;border-radius:6px;color:#e8dcc8;
+  padding:7px 6px;font-size:13px;outline:none;cursor:pointer}
+.f-grade:focus{border-color:#b08d48}
 .f-del{background:none;border:1px solid #5a3a2a;color:#e07a6a;border-radius:6px;
   width:30px;height:32px;cursor:pointer;font-size:15px}
 .f-del:hover{background:#2a1710}
@@ -59,15 +62,15 @@ textarea{width:100%;height:220px;background:#0f0b07;border:1px solid #3a2e1e;bor
   </div>
   <div style="margin-top:10px"><textarea id="yaml" spellcheck="false" placeholder="点「生成 YAML」或在此粘贴现有配置后点「导入 YAML」"></textarea></div>
   <div class="err" id="err"></div>
-  <div class="hint">份额 = weight × stock，概率 = 份额 / 总份额。stock: -1 表示无限库存。抽中一次 stock 减 1，减到 0 自动退出奖池。</div>
+  <div class="hint">份额 = weight × stock，概率 = 份额 / 总份额。stock: -1 表示无限库存。抽中一次 stock 减 1，减到 0 自动退出奖池。<br>档位 grade：0=惩罚 1=小奖 2=中奖 3=大奖 —— 设置面板按档勾选奖池，走廊灯光按档变色（血红/暖金/翡翠青/品红）。</div>
 </div>
 
 <script>
 let items=[
-  {name:'谢谢参与',weight:50,stock:999,isPenalty:false},
-  {name:'5 元现金红包',weight:25,stock:20,isPenalty:false},
-  {name:'10 元现金红包',weight:15,stock:10,isPenalty:false},
-  {name:'扣除 5 元权益',weight:10,stock:30,isPenalty:true},
+  {name:'谢谢参与',weight:50,stock:999,isPenalty:false,grade:1},
+  {name:'5 元现金红包',weight:25,stock:20,isPenalty:false,grade:2},
+  {name:'10 元现金红包',weight:15,stock:10,isPenalty:false,grade:3},
+  {name:'扣除 5 元权益',weight:10,stock:30,isPenalty:true,grade:0},
 ];
 const $=id=>document.getElementById(id);
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
@@ -90,6 +93,12 @@ function render(){
       <input type="number" class="f-num" value="${it.weight}" data-i="${i}" data-k="weight" step="0.1" min="0" placeholder="权重">
       <input type="text" class="f-num" value="${it.stock===-1?-1:it.stock}" data-i="${i}" data-k="stock" placeholder="库存">
       <label class="f-pen"><input type="checkbox" data-i="${i}" data-k="isPenalty" ${it.isPenalty?'checked':''}>惩罚</label>
+    <select class="f-grade" data-i="${i}" data-k="grade" title="档位">
+      <option value="0" ${it.grade===0?'selected':''}>0 惩罚</option>
+      <option value="1" ${it.grade===1?'selected':''}>1 小奖</option>
+      <option value="2" ${it.grade===2?'selected':''}>2 中奖</option>
+      <option value="3" ${it.grade===3?'selected':''}>3 大奖</option>
+    </select>
       <span class="share" data-share="${i}"></span>
       <button class="f-del" data-del="${i}" title="删除">×</button>
     </div>`).join('');
@@ -98,6 +107,7 @@ function render(){
     const i=+e.target.dataset.i,k=e.target.dataset.k;
     if(k===undefined)return;
     if(k==='isPenalty')items[i].isPenalty=e.target.checked;
+    else if(k==='grade')items[i].grade=parseInt(e.target.value,10)||0;
     else if(k==='stock'){
       items[i].stock=normStock(e.target.value);
       /* 铁证日志：确认赋值类型（排查后删除） */
@@ -157,7 +167,7 @@ function updateStats(){
   }
   $('probs').innerHTML=total>0?ps:'(none)';
 }
-$('add').onclick=()=>{items.push({name:'新奖品',weight:10,stock:10,isPenalty:false});render();};
+$('add').onclick=()=>{items.push({name:'新奖品',weight:10,stock:10,isPenalty:false,grade:1});render();};
 $('export').onclick=()=>{
   $('err').textContent='';
   const pool=valid();
@@ -170,7 +180,8 @@ $('export').onclick=()=>{
       `  - name: ${it.name.includes(':')?'"'+it.name+'"':it.name}\n`+
       `    weight: ${it.weight}\n`+
       `    stock: ${it.stock===-1?-1:it.stock}\n`+
-      `    isPenalty: ${it.isPenalty}`
+      `    isPenalty: ${it.isPenalty}\n`+
+      `    grade: ${it.grade===undefined?(it.isPenalty?0:1):it.grade}`
     ).join('\n')+'\n';
   updateStats();
 };
@@ -185,6 +196,7 @@ $('import').onclick=()=>{
       else if(k==='weight')o.weight=normWeight(v);
       else if(k==='stock')o.stock=normStock(v);
       else if(k==='isPenalty')o.isPenalty=/^(true|1|yes)$/i.test(v);
+      else if(k==='grade'){const n=parseInt(v,10);o.grade=n>=0&&n<=3?n:0;}
     };
     for(let raw of $('yaml').value.split(/\r?\n/)){
       const line=raw.replace(/\s+#.*$/,'').trim();
@@ -202,7 +214,8 @@ $('import').onclick=()=>{
       name:p.name,
       weight:Math.max(0.0001,normWeight(p.weight)||1),
       stock:p.stock===undefined?999:normStock(p.stock),
-      isPenalty:!!p.isPenalty
+      isPenalty:!!p.isPenalty,
+      grade:p.grade===undefined?(p.isPenalty?0:1):p.grade
     }));
     render();
   }catch(e){$('err').textContent='导入失败：'+e.message;}
