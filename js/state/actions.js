@@ -2,10 +2,10 @@
    state/actions.js — 动作层（唯一职责：用户输入 → 状态机转移）
    点击语义：rain 态点红包=选中；focus 态点原红包=撕开/点其他=切换/点空=无效
    ============================================================ */
-import { SFX } from '../core/sfx.js?v=100';
-import { Prize } from '../core/prize.js?v=100';
-import { $ } from './dom.js?v=100';
-import { Config } from '../core/config.js?v=100';
+import { SFX } from '../core/sfx.js?v=101';
+import { Prize } from '../core/prize.js?v=101';
+import { $ } from './dom.js?v=101';
+import { Config } from '../core/config.js?v=101';
 
 const Actions={
   /** rain 态点击红包 */
@@ -96,13 +96,14 @@ const Actions={
     // 切换计数以 3D 场景为准（host.switchCount 只是镜像）。
     // 用 Math.max 而非直接赋值，避免某条路径把计数覆盖成 0。
     host.switchCount=Math.max(host.switchCount||0,host.rain.switchCount||0);
-    // auto=true 表示用户没主动确认就被自动撕开 → 按「未同意赌局」处理，排除惩罚
-    // forcePenalty（调试开关）最高优先：无视「禁用惩罚」与切换后门，必出惩罚项
+    // auto=true 表示用户没主动确认就被自动撕开 → 按「未同意赌局」处理，排除惩罚档
+    // forcePenalty（调试开关）最高优先：无视档位勾选与切换后门，必出惩罚项
     host.prize=host.forcePenalty
       ?Prize.drawPenalty()
       :Prize.draw({
           banPenalty:host.banPenalty||auto,
-          switched:host.switchCount>0
+          switched:host.switchCount>0,
+          grades:host.grades||null
         });
     // 注意：这里不再补第二个 pop —— tear 开头已播过，
     // 两个 320→80Hz 正弦同相位叠加 ≈ +6dB 爆音
