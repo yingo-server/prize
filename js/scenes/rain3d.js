@@ -50,6 +50,34 @@ class RainScene3D{
     this.envGeo.addGroup(24,6,1);         // +Z(24-29) 正面，带纹理
     this.envGeo.addGroup(30,6,0);         // -Z(30-35) 背面，纯色
     this.envMats=this._envMaterials();
+    // 所有红包共享细节几何体/材质；只新增实例变换，不重复分配 GPU 资源。
+    const flapShape=new THREE.Shape();
+    flapShape.moveTo(-0.445,0.625);
+    flapShape.lineTo(0.445,0.625);
+    flapShape.quadraticCurveTo(0.18,0.28,0,0.15);
+    flapShape.quadraticCurveTo(-0.18,0.28,-0.445,0.625);
+    this.flapGeo=new THREE.ShapeGeometry(flapShape,8);
+    this.flapMat=new THREE.MeshStandardMaterial({
+      color:0xb8211b,roughness:0.48,metalness:0.12,side:THREE.DoubleSide
+    });
+    this.sealGeo=new THREE.CylinderGeometry(0.135,0.135,0.018,32);
+    this.sealGeo.rotateX(Math.PI/2);
+    this.sealMat=new THREE.MeshStandardMaterial({
+      color:0xe8b84d,roughness:0.3,metalness:0.72,
+      emissive:0x6b3105,emissiveIntensity:0.12
+    });
+    // 立体细节按类型实例化：无论 20/40 个红包，都只占 2 次 draw call。
+    this.flapInst=new THREE.InstancedMesh(this.flapGeo,this.flapMat,40);
+    this.sealInst=new THREE.InstancedMesh(this.sealGeo,this.sealMat,40);
+    this.flapInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.sealInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.flapInst.frustumCulled=false;this.sealInst.frustumCulled=false;
+    this.flapInst.renderOrder=998;this.sealInst.renderOrder=999;
+    this.scene.add(this.flapInst,this.sealInst);
+    this._detailMatrix=new THREE.Matrix4();
+    this._flapLocal=new THREE.Matrix4().makeRotationX(-0.035);
+    this._flapLocal.setPosition(0,0,0.037);
+    this._sealLocal=new THREE.Matrix4().makeTranslation(0,0.37,0.052);
     this.items=[];
     this.switchCount=0;
     this._buildRain();
@@ -60,10 +88,11 @@ class RainScene3D{
     this.picked=null;            // 被选中的红包
     this.focusT=0;               // dolly-in 进度
     this.focusing=false;
-    this.focusTargetPos=new THREE.Vector3();
+    this.focusTargetPos=new THREE.Vector3(0,-0.1,4.7);
 
     this.clock=new THREE.Clock();
     this.running=false;
+    this._raf=0;
     this._loop=this._loop.bind(this);
     // 注意：resize 监听只在 rain.js 装配层注册一次。
     // 场景内再注册一次会导致每次 resize 都重建两遍红包雨（掉帧 + 布局闪跳）。
@@ -77,8 +106,12 @@ class RainScene3D{
     const g=x.createLinearGradient(0,0,256,360);
     g.addColorStop(0,'#f25548');g.addColorStop(0.45,'#d6302a');g.addColorStop(1,'#9e1713');
     x.fillStyle=g;x.fillRect(0,0,256,360);
-    // 织物纹理
-    for(let i=0;i<360;i+=3){x.fillStyle='rgba(0,0,0,0.03)';x.fillRect(0,i,256,1);}
+    // 细纸纤维与边缘烫金：近看有纸张层次，远看保留清晰轮廓。
+    for(let i=0;i<360;i+=3){x.fillStyle='rgba(0,0,0,0.025)';x.fillRect(0,i,256,1);}
+    const edge=x.createLinearGradient(0,0,256,0);
+    edge.addColorStop(0,'#ffe4a0');edge.addColorStop(0.5,'#b77a24');edge.addColorStop(1,'#ffe4a0');
+    x.strokeStyle=edge;x.lineWidth=4;x.strokeRect(7,7,242,346);
+    x.strokeStyle='rgba(255,225,150,0.42)';x.lineWidth=1;x.strokeRect(13,13,230,334);
     // 封口三角
     x.beginPath();x.moveTo(0,0);x.lineTo(256,0);x.lineTo(128,120);x.closePath();
     const fg=x.createLinearGradient(0,0,0,120);
@@ -93,6 +126,17 @@ class RainScene3D{
     x.strokeStyle='rgba(140,80,0,0.6)';x.lineWidth=2;x.stroke();
     x.fillStyle='#7a1220';x.font='700 40px serif';x.textAlign='center';x.textBaseline='middle';
     x.fillText('福',128,120);
+    // 底部传统回纹与竖排祝语，避免大面纯红显空。
+    x.strokeStyle='rgba(255,210,115,0.62)';x.lineWidth=2;
+    x.beginPath();x.moveTo(30,307);x.lineTo(226,307);x.stroke();
+    for(let i=0;i<7;i++){
+      const bx=43+i*28;
+      x.strokeRect(bx,318,15,15);
+      x.strokeRect(bx+4,322,7,7);
+    }
+    x.fillStyle='rgba(255,225,155,0.9)';
+    x.font='600 17px "Noto Serif SC",serif';
+    x.fillText('恭 喜 发 财',128,277);
     // 噪点
     for(let i=0;i<500;i++){
       x.fillStyle=`rgba(0,0,0,${Math.random()*0.06})`;
@@ -128,6 +172,7 @@ class RainScene3D{
       const colPhase=(c/n)*spanOffsetRandom();
       for(let k=0;k<count;k++){
         const m=new THREE.Mesh(this.envGeo,this.envMats);
+        // 封舌与金封由共享 InstancedMesh 根据主体矩阵绘制。
         const layer=Math.random();
         const s=(layer<0.62?0.72:0.56)+Math.random()*0.14;
         m.scale.setScalar(s);
@@ -149,6 +194,20 @@ class RainScene3D{
       }
     }
     this.span=worldH*1.75;
+    this.flapInst.count=this.sealInst.count=this.items.length;
+    this._updateDetails();
+  }
+
+  _updateDetails(){
+    for(let i=0;i<this.items.length;i++){
+      const m=this.items[i];m.updateMatrix();
+      this._detailMatrix.multiplyMatrices(m.matrix,this._flapLocal);
+      this.flapInst.setMatrixAt(i,this._detailMatrix);
+      this._detailMatrix.multiplyMatrices(m.matrix,this._sealLocal);
+      this.sealInst.setMatrixAt(i,this._detailMatrix);
+    }
+    this.flapInst.instanceMatrix.needsUpdate=true;
+    this.sealInst.instanceMatrix.needsUpdate=true;
   }
 
   /* 点击拾取：首次=选中；聚焦中再点其他红包=临时切换（旧红包回到雨中下落）
@@ -163,7 +222,8 @@ class RainScene3D{
     const candidates=this.focusing
       ?this.items.filter(m=>!m.userData.released)
       :this.items;
-    const hits=this.ray.intersectObjects(candidates);
+    // 封舌/金封是视觉子节点，不独立参与拾取；命中始终归属于红包主体。
+    const hits=this.ray.intersectObjects(candidates,false);
     if(!hits.length) return false;
     /* 命中判定优先级：先看有没有命中「非 picked」的红包。
        聚焦后 picked 被 dolly-in 移到屏幕正中并放大 1.15 倍，
@@ -233,7 +293,7 @@ class RainScene3D{
     if(!this.focusing||!this.picked) return;
     this.focusT=Math.min(this.focusT+dt/0.6,1);
     const e=1-Math.pow(1-this.focusT,3);
-    const target=new THREE.Vector3(0,-0.1,4.7);
+    const target=this.focusTargetPos;
     this.picked.position.lerp(target,e);
     // z 早期脱离雨场（e*1.7 前置系数），避免穿越同层红包
     this.picked.position.z=THREE.MathUtils.lerp(
@@ -249,8 +309,9 @@ class RainScene3D{
   }
 
   _loop(){
-    requestAnimationFrame(this._loop);
+    this._raf=0;
     if(!this.running) return;
+    this._raf=requestAnimationFrame(this._loop);
     const dt=Math.min(this.clock.getDelta(),0.05);
     const t=this.clock.elapsedTime;
 
@@ -289,14 +350,20 @@ class RainScene3D{
       // picked 由 _updateFocus 处理
     }
     this._updateFocus(dt);
+    this._updateDetails();
     this.renderer.render(this.scene,this.camera);
   }
 
   start(){
     this.running=true;
-    if(!this._started){this._started=true;this._loop();}
+    this.clock.getDelta(); // 恢复前台时丢弃暂停期间累计的时间。
+    if(!this._raf) this._raf=requestAnimationFrame(this._loop);
   }
-  stop(){ this.running=false; }
+  stop(){
+    this.running=false;
+    if(this._raf) cancelAnimationFrame(this._raf);
+    this._raf=0;
+  }
   onResize(){
     this.camera.aspect=innerWidth/innerHeight;
     this.camera.updateProjectionMatrix();

@@ -4,13 +4,13 @@
         state/machine(状态机) state/actions(动作)
         scenes/rain3d(红包雨) scenes/corridor(走廊)
    ============================================================ */
-import { RainScene3D } from './scenes/rain3d.js?v=101';
-import { CorridorScene } from './scenes/corridor.js?v=101';
+import { RainScene3D } from './scenes/rain3d.js?v=110';
+import { CorridorScene } from './scenes/corridor.js?v=110';
 import { SFX } from './core/sfx.js?v=101';
 import { Config } from './core/config.js?v=101';
-import { Machine } from './state/machine.js?v=101';
+import { Machine } from './state/machine.js?v=110';
 import { $ } from './state/dom.js?v=101';
-import { Actions } from './state/actions.js?v=101';
+import { Actions } from './state/actions.js?v=110';
 
 const App={
   phase:'rain',prize:null,switchCount:0,banPenalty:false,skipVideo:false,
@@ -46,9 +46,9 @@ const App={
       $('skipVideoToggle').checked=this.skipVideo;
     }catch(e){}
     this.rain=new RainScene3D($('rainGL'));
-    this.letter=new CorridorScene($('letterGL'));
-    // 预编译四档走廊贴图（血泪/血印/普通/plus），启动时一次烘好
-    try{ this.letter.precompileTextures(); }catch(e){}
+    // 走廊延迟到 walk 阶段创建：首屏只持有一个 WebGL 上下文，
+    // 不再为不可见场景预生成四档贴图与整张 120 米走廊。
+    this.letter=null;
     this.machine=new Machine(this);
     this.rain.start();
     this.bind();
@@ -119,7 +119,10 @@ const App={
     let resizeRaf=0;
     this._onResize=()=>{
       cancelAnimationFrame(resizeRaf);
-      resizeRaf=requestAnimationFrame(()=>{ this.rain.onResize(); this.letter.onResize(); });
+      resizeRaf=requestAnimationFrame(()=>{
+        if(this.rain) this.rain.onResize();
+        if(this.letter) this.letter.onResize();
+      });
     };
     addEventListener('resize',this._onResize,{passive:true});
     // 转屏打断聚焦态：回到 rain，保留 switchCount（不吞后门）
@@ -171,6 +174,12 @@ const App={
       }
       this.syncAmbient();
     });
+  },
+
+  /** 首次进入走廊时才创建渲染器和场景。 */
+  ensureLetter(){
+    if(!this.letter) this.letter=new CorridorScene($('letterGL'));
+    return this.letter;
   },
 
   /** walk 完成回调（corridor 调用） */

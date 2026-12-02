@@ -187,13 +187,13 @@ const Actions={
     host.rain.camera.lookAt(0,0,0);
     host.rain._buildRain();
     host.rain.start();
-    host.letter.hide();
+    if(host.letter){
+      host.letter.dispose();
+      host.letter=null;
+    }
     SFX.stopHorror();
     SFX.stopHorrorSub();
-    host.letter.onWalkDone=null;
-    host.letter.onSpeed=null;
-    host.letter.onSpotStart=null;
-    host.letter.onSpotFull=null;
+    // 走廊已销毁；其回调随实例一起释放，下一局由 walk enter 重新绑定。
     $('rainLetterStage').style.display='none';
     $('rainLetterStage').style.opacity='1';
     $('rainVideoStage').style.display='none';

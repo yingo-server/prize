@@ -197,6 +197,7 @@ const STATES={
       m._revTimer=null;
       $('rainVideoStage').style.zIndex='52';
       $('rainVideoStage').style.opacity='1';
+      if(typeof m.ensureLetter==='function') m.ensureLetter();
       m.letter.setPrize(m.prize.name,m.prize.emoji,m.prize.tier);
       m.letter.show();
       SFX.roar();                            // 启动轰鸣
@@ -234,6 +235,8 @@ const STATES={
       // 不用 snap：射灯全亮时（e>0.92）已经响过一次 snap，
       // 背靠背两次高频噪声像「卡壳」。这里用上行三音的 arrive 更合适。
       SFX.arrive();
+      // 证书最终画面已稳定，保留最后一帧并停止 GPU 工作；重开时再重建。
+      if(m.letter) m.letter.hide();
     }
   }
 };

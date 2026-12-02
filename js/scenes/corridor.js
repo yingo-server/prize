@@ -2,7 +2,7 @@
    木质地板 + 暗纹墙纸 + 天花板 + 壁灯 + 尽头台座与邀请函
    相机匀加速→匀速→匀减速推进；射灯物理照亮邀请函 */
 import * as THREE from '../three.module.js';
-import { texFromCanvas, precompile } from '../core/texture-cache.js';
+import { texFromCanvas, clearCache } from '../core/texture-cache.js';
 
 class CorridorScene{
   constructor(canvas){
@@ -31,8 +31,13 @@ class CorridorScene{
     this.H=3.4;      // 走廊高
     this.LEN=120;    // 走廊长（4倍：前段无光黑暗区营造悬念）
 
+    this.chunks=[];
+    this._lookA=new THREE.Vector3(0,1.35,-(this.LEN-2));
+    this._lookB=new THREE.Vector3(0,1.07,-(this.LEN-2.8));
+    this._look=new THREE.Vector3();
     this._build();
     this.running=false;
+    this._raf=0;
     this.walkT=0;            // 前进进度 0..1
     this.walking=false;
     this.walkDone=false;
@@ -54,40 +59,70 @@ class CorridorScene{
     const wallTex=this._texWall(tier);
     const ceilTex=this._texCeil(tier);
 
+    /* 每 12 米一个可独立卸载的区段。共享几何体/材质只创建一次；
+       区段切换只改 visible，不在渲染循环中 new/dispose，避免 GPU 抖动。 */
+    const CHUNK=12;
+    for(let i=0;i<Math.ceil(this.LEN/CHUNK);i++){
+      const start=i*CHUNK,end=Math.min(this.LEN,start+CHUNK),len=end-start;
+      const group=new THREE.Group();
+      group.position.z=2-start;
+      this.scene.add(group);
+      this.chunks.push({group,start,end,center:start+len/2,len});
+    }
+    this._chunkFor=z=>{
+      const depth=THREE.MathUtils.clamp(2-z,0,this.LEN-0.001);
+      return this.chunks[Math.floor(depth/CHUNK)].group;
+    };
+
     /* ----- 地板 ----- */
     this._floorMat=new THREE.MeshStandardMaterial({map:floorTex,color:0xffffff,roughness:0.55,metalness:0.05});
-    this.floor=new THREE.Mesh(
-      new THREE.PlaneGeometry(this.W,this.LEN),
-      this._floorMat
-    );
-    this.floor.rotation.x=-Math.PI/2;
-    this.floor.position.set(0,0,-this.LEN/2+2);
-    this.floor.receiveShadow=true;
-    this.scene.add(this.floor);
+    const floorGeo=new THREE.PlaneGeometry(this.W,CHUNK);
+    this.floors=[];
+    for(const c of this.chunks){
+      const floor=new THREE.Mesh(c.len===CHUNK?floorGeo:new THREE.PlaneGeometry(this.W,c.len),this._floorMat);
+      if(c.len===CHUNK){
+        const uv=floorGeo.attributes.uv;
+        for(let j=0;j<uv.count;j++) uv.setY(j,(uv.getY(j)+c.start)/10);
+        uv.needsUpdate=true;
+      }else{
+        const uv=floor.geometry.attributes.uv;
+        for(let j=0;j<uv.count;j++) uv.setY(j,(uv.getY(j)*c.len+c.start)/10);
+      }
+      floor.rotation.x=-Math.PI/2;
+      floor.position.set(0,0,-c.len/2);
+      floor.receiveShadow=true;
+      c.group.add(floor);this.floors.push(floor);
+    }
+    this.floor=this.floors[0];
 
     /* ----- 天花板 ----- */
     this._ceilMat=new THREE.MeshStandardMaterial({map:ceilTex,roughness:0.9,color:0xffffff});
-    this.ceil=new THREE.Mesh(
-      new THREE.PlaneGeometry(this.W,this.LEN),
-      this._ceilMat
-    );
-    this.ceil.rotation.x=Math.PI/2;
-    this.ceil.position.set(0,this.H,-this.LEN/2+2);
-    this.scene.add(this.ceil);
+    const ceilGeo=new THREE.PlaneGeometry(this.W,CHUNK);
+    for(const c of this.chunks){
+      const ceil=new THREE.Mesh(c.len===CHUNK?ceilGeo:new THREE.PlaneGeometry(this.W,c.len),this._ceilMat);
+      const uv=ceil.geometry.attributes.uv;
+      for(let j=0;j<uv.count;j++) uv.setY(j,(uv.getY(j)*c.len+c.start)/this.LEN);
+      ceil.rotation.x=Math.PI/2;
+      ceil.position.set(0,this.H,-c.len/2);
+      c.group.add(ceil);
+    }
 
     /* ----- 左右墙（墙纸） ----- */
     this._wallMat=new THREE.MeshStandardMaterial({map:wallTex,roughness:0.92,metalness:0,color:0xffffff});
     const wallMat=this._wallMat;
-    const left=new THREE.Mesh(new THREE.PlaneGeometry(this.LEN,this.H),wallMat);
-    left.rotation.y=Math.PI/2;
-    left.position.set(-this.W/2,this.H/2,-this.LEN/2+2);
-    left.receiveShadow=true;
-    this.scene.add(left);
-    const right=new THREE.Mesh(new THREE.PlaneGeometry(this.LEN,this.H),wallMat);
-    right.rotation.y=-Math.PI/2;
-    right.position.set(this.W/2,this.H/2,-this.LEN/2+2);
-    right.receiveShadow=true;
-    this.scene.add(right);
+    const sideWallGeo=new THREE.PlaneGeometry(CHUNK,this.H);
+    for(const c of this.chunks){
+      const wallGeo=c.len===CHUNK?sideWallGeo:new THREE.PlaneGeometry(c.len,this.H);
+      const uv=wallGeo.attributes.uv;
+      for(let j=0;j<uv.count;j++) uv.setX(j,(uv.getX(j)*c.len+c.start)/this.LEN);
+      for(const side of [-1,1]){
+        const wall=new THREE.Mesh(wallGeo,wallMat);
+        wall.rotation.y=side<0?Math.PI/2:-Math.PI/2;
+        wall.position.set(side*this.W/2,this.H/2,-c.len/2);
+        wall.receiveShadow=true;
+        c.group.add(wall);
+      }
+    }
 
     /* ----- 尽头墙 ----- */
     const endWall=new THREE.Mesh(new THREE.PlaneGeometry(this.W,this.H),wallMat);
@@ -97,15 +132,32 @@ class CorridorScene{
 
     /* ----- 踢脚线与墙裙（增加建筑细节） ----- */
     const skirtMat=new THREE.MeshStandardMaterial({color:0x2a1a10,roughness:0.6});
-    [[-1,Math.PI/2],[1,-Math.PI/2]].forEach(([side,rot])=>{
-      const s=new THREE.Mesh(new THREE.BoxGeometry(0.02,0.22,this.LEN),skirtMat);
-      s.position.set(side*(this.W/2-0.01),0.11,-this.LEN/2+2);
-      this.scene.add(s);
-      const mid=new THREE.Mesh(new THREE.BoxGeometry(0.015,0.5,this.LEN),
-        new THREE.MeshStandardMaterial({color:0x4a3828,roughness:0.7}));
-      mid.position.set(side*(this.W/2-0.008),1.1,-this.LEN/2+2);
-      this.scene.add(mid);
-    });
+    const trimMat=new THREE.MeshStandardMaterial({color:0x4a3828,roughness:0.62,metalness:0.04});
+    const skirtGeo=new THREE.BoxGeometry(0.045,0.22,CHUNK);
+    const dadoGeo=new THREE.BoxGeometry(0.035,0.055,CHUNK);
+    const crownGeo=new THREE.BoxGeometry(0.07,0.1,CHUNK);
+    const battenGeo=new THREE.BoxGeometry(0.028,0.82,0.035);
+    for(const c of this.chunks){
+      for(const side of [-1,1]){
+        const x=side*(this.W/2-0.025);
+        const pieces=[
+          [skirtGeo,skirtMat,0.11],
+          [dadoGeo,trimMat,0.91],
+          [crownGeo,trimMat,this.H-0.05]
+        ];
+        for(const [geo,mat,y] of pieces){
+          const p=new THREE.Mesh(geo,mat);
+          p.position.set(x,y,-c.len/2);p.scale.z=c.len/CHUNK;
+          c.group.add(p);
+        }
+        // 墙裙竖框，墙板之间留细缝，近距离不再是一整块平面。
+        for(let z=2;z<c.len;z+=2){
+          const b=new THREE.Mesh(battenGeo,trimMat);
+          b.position.set(side*(this.W/2-0.03),0.46,-z);
+          c.group.add(b);
+        }
+      }
+    }
 
     /* ----- 壁灯：左右对称成对排列，壁灯样式（托架+灯罩），靠近邀请函的更暗 ----- */
     /* 壁灯：外观 14 对（灯具本体不发光，靠 emissive 表现「亮/灭」）
@@ -124,12 +176,15 @@ class CorridorScene{
     this.lampZ=[];                     // 每盏灯的 z（用于点亮判定）
     /* 底座与弯臂：28 套完全相同的静态几何/材质，
        用 InstancedMesh 合成 2 次 draw call（原本 56 次）。 */
-    const baseInst=new THREE.InstancedMesh(baseGeo,armMat,28);
-    const armInst=new THREE.InstancedMesh(armGeo,armMat,28);
-    baseInst.instanceMatrix.setUsage(THREE.StaticDrawUsage);
-    armInst.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+    const lampHardware=this.chunks.map(()=>{
+      const base=new THREE.InstancedMesh(baseGeo,armMat,8);
+      const arm=new THREE.InstancedMesh(armGeo,armMat,8);
+      base.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      arm.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+      return {base,arm,count:0};
+    });
     const _m4=new THREE.Matrix4(), _q=new THREE.Quaternion(), _s=new THREE.Vector3(1,1,1), _p=new THREE.Vector3();
-    let instIdx=0;
+    const axisZ=new THREE.Vector3(0,0,1);
     for(let i=0;i<14;i++){         // 14 对，覆盖走廊 25%→92%（黑区尽头开始）
       // 起始位置 0.12（原来 0.25）：入口黑暗区缩短，
       // 否则开场 1~2 秒画面全黑，用户会以为卡住
@@ -140,21 +195,22 @@ class CorridorScene{
         const x=side*(this.W/2-0.05);
         const y=2.18;
         // 底座（贴墙）→ 实例
-        _q.setFromAxisAngle(new THREE.Vector3(0,0,1),Math.PI/2);
+        _q.setFromAxisAngle(axisZ,Math.PI/2);
         _p.set(x-side*0.02,y,z);
         _m4.compose(_p,_q,_s);
-        baseInst.setMatrixAt(instIdx,_m4);
+        const hw=lampHardware[Math.floor(THREE.MathUtils.clamp(2-z,0,this.LEN-0.001)/CHUNK)];
+        hw.base.setMatrixAt(hw.count,_m4);
         // 弯臂（伸向走廊内侧）→ 实例
         _q.identity();
         _p.set(x-side*0.07,y,z);
         _m4.compose(_p,_q,_s);
-        armInst.setMatrixAt(instIdx,_m4);
-        instIdx++;
+        hw.arm.setMatrixAt(hw.count,_m4);
+        hw.count++;
         // 灯罩（在臂端）
         const shade=new THREE.Mesh(shadeGeo,shadeMat.clone());
         shade.material.emissiveIntensity=1.35*dim;
         shade.position.set(x-side*0.16,y-0.02,z);
-        this.scene.add(shade);
+        this._chunkFor(z).add(shade);
         // 只有灯具本体，无独立光源（光源由滑动主灯承担）
         this.lamps.push({lamp:shade,pt:null,flicker:Math.random()*10,dim,z});
         this.lampZ.push(z);
@@ -178,11 +234,13 @@ class CorridorScene{
           lamps:lampsHere});
       }
     }
-    baseInst.count=instIdx; armInst.count=instIdx;
-    baseInst.instanceMatrix.needsUpdate=true;
-    armInst.instanceMatrix.needsUpdate=true;
-    baseInst.frustumCulled=false; armInst.frustumCulled=false;
-    this.scene.add(baseInst); this.scene.add(armInst);
+    lampHardware.forEach((hw,i)=>{
+      hw.base.count=hw.arm.count=hw.count;
+      hw.base.instanceMatrix.needsUpdate=hw.arm.instanceMatrix.needsUpdate=true;
+      // 实例坐标使用世界 z，父组只承担分区显隐，不再平移。
+      hw.base.frustumCulled=hw.arm.frustumCulled=false;
+      this.chunks[i].group.add(hw.base,hw.arm);
+    });
 
     /* ----- 滑动主灯（光池）：4 盏，跟随相机，只照亮近处走廊 ----- */
     this.pool=[];
@@ -218,7 +276,7 @@ class CorridorScene{
       m.position.set(side*(this.W/2-0.02),1.6,z);
       m.rotation.y=side>0?-Math.PI/2:Math.PI/2;
       m.visible=false;   // 默认隐藏，penalty 时显示
-      this.scene.add(m);
+      this._chunkFor(z).add(m);
       this.horrorDecals.push(m);
     }
     // 血印贴片（地板）
@@ -233,7 +291,7 @@ class CorridorScene{
       m.position.set((Math.random()-0.5)*1.2,0.02,z);
       m.rotation.z=Math.random()*Math.PI;
       m.visible=false;
-      this.scene.add(m);
+      this._chunkFor(z).add(m);
       this.horrorDecals.push(m);
     }
 
@@ -677,9 +735,19 @@ class CorridorScene{
     this.spotTarget.position.set(0,1.06,-this.LEN+2.8);
     // 相机朝向也复位
     this.camera.lookAt(0,1.3,-8);
-    if(!this._started){this._started=true;this._loop();}
+    this._updateChunks();
+    if(!this._raf) this._raf=requestAnimationFrame(this._loop);
   }
   hide(){ this.running=false; }
+  _updateChunks(){
+    const z=this.camera.position.z;
+    for(const c of this.chunks){
+      const nearZ=2-c.start,farZ=2-c.end;
+      // 保留前方 32 米与后方 14 米；终点永驻，作为雾中的视觉锚点。
+      c.group.visible=c===this.chunks[this.chunks.length-1]||
+        (farZ<z+14&&nearZ>z-32);
+    }
+  }
   startWalk(){ this.walking=true; }
   startSpotlight(){
     this.spotT=0.0001;this.spotDone=false;
@@ -745,10 +813,12 @@ class CorridorScene{
   }
 
   _loop(){
-    requestAnimationFrame(this._loop);
+    this._raf=0;
     if(!this.running) return;
+    this._raf=requestAnimationFrame(this._loop);
     const dt=Math.min(this.clock.getDelta(),0.05);
     const t=this.clock.elapsedTime;
+    this._updateChunks();
 
     /* 壁灯逐盏点亮：灯亮速度=移动速度×2；点亮前走廊全黑 */
     // 相机当前所在深度（0=入口，1=尽头）
@@ -882,10 +952,8 @@ class CorridorScene{
       // 视线独立推进：前 70% 直视走廊深处固定锚点，后 30% smoothstep 拉到证书（无急坠）
       const lookP=THREE.MathUtils.clamp((this.walkT-0.7)/0.3,0,1);
       const lookPv=lookP*lookP*(3-2*lookP);
-      const lookA=new THREE.Vector3(0,1.35,-(this.LEN-2));      // 远处锚点
-      const lookB=new THREE.Vector3(0,1.07,-(this.LEN-2.8));    // 证书
-      const look=lookA.clone().lerp(lookB,lookPv);
-      this.camera.lookAt(look.x,look.y+sway*0.6,look.z);
+      this._look.copy(this._lookA).lerp(this._lookB,lookPv);
+      this.camera.lookAt(this._look.x,this._look.y+sway*0.6,this._look.z);
       if(this.walkT>=1){
         this.walkDone=true;
         if(this.onWalkDone){ const cb=this.onWalkDone; this.onWalkDone=null; cb(); }
@@ -935,6 +1003,32 @@ class CorridorScene{
     if(this.tearing){ this.spotTarget.position.set(0,1.06,-this.LEN+2.8); }
 
     this.renderer.render(this.scene,this.camera);
+  }
+
+  /** 完整释放本场景；纹理缓存只清走廊命名空间，不影响红包雨。 */
+  dispose(){
+    this.running=false;
+    if(this._raf) cancelAnimationFrame(this._raf);
+    this._raf=0;
+    const geometries=new Set(),materials=new Set(),textures=new Set();
+    this.scene.traverse(o=>{
+      if(o.geometry) geometries.add(o.geometry);
+      if(o.material){
+        const mats=Array.isArray(o.material)?o.material:[o.material];
+        for(const m of mats){
+          materials.add(m);
+          for(const key of Object.keys(m)) if(m[key]&&m[key].isTexture) textures.add(m[key]);
+        }
+      }
+      if(o.shadow&&o.shadow.map) o.shadow.map.dispose();
+    });
+    for(const g of geometries) g.dispose();
+    for(const m of materials) m.dispose();
+    for(const t of textures) t.dispose();
+    for(const prefix of ['floor:','wall:','ceil:']) clearCache(prefix);
+    this.renderer.dispose();
+    this.scene.clear();
+    this.chunks.length=0;this.lamps.length=0;this.pool.length=0;
   }
 
   onResize(){
